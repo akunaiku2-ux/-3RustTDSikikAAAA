@@ -84,20 +84,39 @@ else
     adb shell wm dismiss-keyguard
 fi
 
-stage=install-offline
+stage=offline-airplane-flag
 if [[ "$api" == 26 ]]; then
     adb shell settings put global airplane_mode_on 1
 else
     adb shell cmd connectivity airplane-mode enable
 fi
-adb shell svc wifi disable
-adb shell svc data disable
+stage=offline-wifi
+timeout 10 adb shell svc wifi disable
+stage=offline-data
+if [[ "$api" == 26 ]]; then
+    # Simulate loss of cellular registration at the emulator modem. Some older
+    # images terminate the shell when svc data restarts the telephony service.
+    timeout 10 adb emu gsm data unregistered
+else
+    timeout 10 adb shell svc data disable
+fi
+stage=offline-verify
 test "$(adb shell settings get global airplane_mode_on)" = 1
 if [[ "$api" == 26 ]]; then
     # Setting the flag alone on Oreo does not toggle radios. Explicitly disable
     # both transports above and wait until ConnectivityService has no default.
-    timeout 30 bash -c 'until adb shell dumpsys connectivity | grep -Eq "^[[:space:]]*Active default network: none[[:space:]]*$"; do sleep 1; done'
+    disconnected=false
+    for _ in {1..10}; do
+        if timeout 5 adb shell dumpsys connectivity > "$work/connectivity" &&
+            grep -Eq '^[[:space:]]*Active default network: none[[:space:]]*$' "$work/connectivity"; then
+            disconnected=true
+            break
+        fi
+        sleep 1
+    done
+    test "$disconnected" = true
 fi
+stage=install-offline
 if adb shell pm list packages "$pkg" | grep -Fxq "package:$pkg"; then
     echo 'Expected a fresh emulator without TG Cloud installed' >&2
     exit 1
