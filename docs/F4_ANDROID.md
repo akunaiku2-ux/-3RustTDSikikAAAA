@@ -24,6 +24,8 @@ Pemeriksaan membaca stream sebenarnya (bukan klaim ukuran provider) pada `Dispat
 
 [49104220781](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49104220781), `a8f49dd`, mengulang smoke yang sama pada dua varian di API 35 x86_64: debug biasa (laporan `16672620641`) dan `minifiedSmoke` (laporan `16672506445`). Varian uji memakai paket terpisah `app.tgcloud.drive.smoke`, tanda tangan debug, R8 dan resource shrinking; CI memeriksa mapping R8 dan nama kelas binding langsung JNA, lalu benar-benar menjalankan startup, pembukaan ulang, pemulihan SQLite, ringkasan antrean, dan pemilih file. CI tidak mengunggah APK emulator. Ini bukan verifikasi APK release, obfuscation produksi, pembatalan callback FFI, API 26, atau runtime ARM64.
 
+[49106980414](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49106980414), `56278ae`, memverifikasi pemasangan APK debug pada **emulator API 26 x86_64**. Mode pesawat diaktifkan melalui Settings dan tidak ada jaringan default saat pengujian. Startup dan pembukaan ulang setelah `am force-stop` menampilkan penyimpanan siap dan antrean kosong. Laporan `16672883384`. Uji ini tidak memeriksa file SQLite secara langsung, tidak menggunakan fixture antrean, dan tidak menjalankan SAF atau R8 pada API 26. Pengujian API 35 tetap mencakup pemeriksaan tersebut pada varian terpisah.
+
 ## Uji instalasi ARM64
 
 1. Unduh `app-debug.apk` dari artefak CI arm64 pada revisi yang tercatat. Debug, **TIDAK UNTUK PEMBARUAN**. Jangan gunakan untuk menggantikan instalasi dengan kunci berbeda atau menghapus data tanpa persetujuan.
