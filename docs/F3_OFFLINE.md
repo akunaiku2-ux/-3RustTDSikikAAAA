@@ -16,7 +16,9 @@
 
 - V8 membedakan `SourceBlocked` sebelum I/O dari hasil store yang ambigu. Kegagalan file lokal tidak mengubah checkpoint/cooldown atau menahan dispatch job lain; requeue perlu perbaikan sumber yang tervalidasi dan scope yang sama. Penanda durabel pada lease mencegah pengiriman ulang ketika pencatatan hasil setelah I/O gagal.
 
-Urutan lanjutan: adapter perbaikan sumber dan worker offline → layar antrean dan uji Android → transfer Telegram hanya setelah [kepatuhan](COMPLIANCE.md) dipenuhi. Tidak ada klaim gate F3, runtime ponsel, parity, maupun APK rilis dari fixture ini.
+- `Queue::tick_snapshot` mengambil maksimal satu lease dan melakukan maksimal satu panggilan store. Hasil idle membedakan antrean kosong, lease aktif, review, cooldown, dan job paling awal yang perlu adapter lain. Snapshot worker tidak menyalip job paling awal, tidur, retry, atau merekonsiliasi otomatis. Cooldown dibaca lagi saat menandai lease sebelum I/O; bila sudah aktif, lease dilepas tanpa mengirim atau menandai hasil ambigu.
+
+Urutan lanjutan: adapter perbaikan sumber dan integrasi penjadwal yang memanggil tick → layar antrean dan uji Android → transfer Telegram hanya setelah [kepatuhan](COMPLIANCE.md) dipenuhi. Tidak ada klaim gate F3, runtime ponsel, parity, maupun APK rilis dari fixture ini.
 
 [HASIL-CI] Commit `b7f54f9`: [push 49079603524](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079603524), [PR 49079607303](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079607303), keduanya **success**. `tg-cloud-arm64-v8a-debug` ID `16662000498`, `ci-report` ID `16661457676`. Sepuluh tes host, cross-build dan verifikasi debug arm64/ELF+ZIP 16 KiB. Startup aplikasi **bukan** tes API Rust; binding belum aktif.
 
