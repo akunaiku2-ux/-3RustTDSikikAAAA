@@ -74,7 +74,9 @@ if [[ ${TG_ANDROID_MINIFIED_SMOKE:-0} == 1 ]]; then
     stage=verify-minified-variant
     mapping=android/app/build/outputs/mapping/minifiedSmoke/mapping.txt
     test -s "$mapping"
-    # Confirm R8 transformed app code while keeping the direct JNA entry point.
-    grep -Eq '^app\.tgcloud\.drive\..* -> [a-z][a-z0-9.]*:$' "$mapping"
+    # A debuggable build can retain names. Require R8 provenance rather than
+    # assuming that a particular application class must have been renamed.
+    grep -Fxq '# compiler: R8' "$mapping"
     grep -Fxq 'uniffi.tg_core.UniffiLib -> uniffi.tg_core.UniffiLib:' "$mapping"
+    echo '::notice title=R8 smoke package::R8 mapping exists and preserves the UniFFI direct JNA entry point'
 fi
