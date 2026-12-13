@@ -1,10 +1,12 @@
 use super::{FIRST, OTHER, Scratch, required};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::io::{Cursor, Read};
+use std::fs;
+use std::io::{self, Cursor, Read};
 use std::num::NonZeroU64;
 use tg_core::{
-    JobState, Manifest, Part, PartStore, Queue, QueueError, RecoveryStep, StoreError, StoreProof,
+    JobState, Manifest, Part, PartStore, Queue, QueueError, RecoveryStep, SnapshotPolicy,
+    StoreError, StoreProof,
     TransferError, UploadPlan, UploadStep, UploadTarget, publish_verified,
 };
 
@@ -367,6 +369,127 @@ fn version_five_fingerprint_only_job_is_not_given_an_invented_plan()
     let plan = UploadPlan::scan(&b"abc"[..], required(NonZeroU64::new(4))?)?;
     assert_eq!(
         queue.upload_step(&lease, &plan, &mut Cursor::new(b"abc"), &mut store, || 1)?,
+        UploadStep::PartConfirmed
+    );
+    Ok(())
+}
+
+#[test]
+fn private_snapshots_resume_without_the_original_and_keep_scopes_separate()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let db = scratch.path().join("upload.db");
+    let root = scratch.path().join("snapshots");
+    let source = scratch.path().join("original");
+    fs::write(&source, b"0123456789")?;
+    let mut queue = Queue::open(&db)?;
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 10,
+    };
+    let first = queue.enqueue_snapshot_upload(&root, FIRST, 1, fs::File::open(&source)?, policy, || true)?;
+    queue.enqueue_snapshot_upload(&root, OTHER, 1, fs::File::open(&source)?, policy, || true)?;
+    fs::remove_file(source)?;
+    assert_eq!(fs::read_dir(root.join("1/2"))?.count(), 1);
+    assert_eq!(fs::read_dir(root.join("2/2"))?.count(), 1);
+    let mut store = FakeStore::default();
+    let lease = required(queue.claim(1, 10)?)?;
+    assert_eq!(lease.job().id, first);
+    let plan = required(queue.load_upload_plan(FIRST, first)?)?;
+    assert!(matches!(
+        queue.upload_step(&lease, &plan, &mut Cursor::new(b"0123456789"), &mut store, || 1),
+        Err(TransferError::Queue(QueueError::InvalidInput))
+    ));
+    assert_eq!(
+        queue.snapshot_upload_step(&root, &lease, &mut store, || 1)?,
+        UploadStep::PartConfirmed
+    );
+    drop(queue);
+    let mut queue = Queue::open(&db)?;
+    for time in 2..=4 {
+        let lease = required(queue.claim(time, 10)?)?;
+        assert_eq!(lease.job().id, first);
+        assert_eq!(
+            queue.snapshot_upload_step(&root, &lease, &mut store, || time)?,
+            if time == 4 { UploadStep::Published } else { UploadStep::PartConfirmed }
+        );
+    }
+    let target = required(store.published)?;
+    assert_eq!((target.space, target.job_id), (FIRST, first));
+    assert_eq!(store.calls, [0, 1, 2]);
+    assert_eq!(store.parts[&(target, 0)], b"0123");
+    assert_eq!(store.parts[&(target, 1)], b"4567");
+    assert_eq!(store.parts[&(target, 2)], b"89");
+    assert_eq!(required(queue.claim(5, 10)?)?.job().space, OTHER);
+    Ok(())
+}
+
+#[test]
+fn incomplete_cancelled_and_oversize_snapshots_do_not_leave_jobs()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let queue = Queue::open(&scratch.path().join("upload.db"))?;
+    let root = scratch.path().join("snapshots");
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(2))?,
+        max_bytes: 3,
+    };
+    assert!(matches!(
+        queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"abcd"[..], policy, || true),
+        Err(TransferError::Source(error)) if error.kind() == io::ErrorKind::FileTooLarge
+    ));
+    let mut checks = 0;
+    assert!(matches!(
+        queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"abc"[..], policy, || {
+            checks += 1;
+            checks <= 2
+        }),
+        Err(TransferError::Source(error)) if error.kind() == io::ErrorKind::Interrupted
+    ));
+    struct ReadFailure;
+    impl Read for ReadFailure {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("fixture read failed"))
+        }
+    }
+    let source = (&b"ab"[..]).chain(ReadFailure);
+    assert!(matches!(
+        queue.enqueue_snapshot_upload(&root, FIRST, 1, source, policy, || true),
+        Err(TransferError::Source(error)) if error.kind() == io::ErrorKind::Other
+    ));
+    assert!(queue.list_jobs(FIRST, 0)?.is_empty());
+    assert_eq!(fs::read_dir(root.join("1/2"))?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn missing_or_corrupt_snapshot_is_not_sent_to_the_store() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let mut queue = Queue::open(&scratch.path().join("upload.db"))?;
+    let root = scratch.path().join("snapshots");
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 8,
+    };
+    queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"12345678"[..], policy, || true)?;
+    let path = required(fs::read_dir(root.join("1/2"))?.next())??.path();
+    fs::remove_file(&path)?;
+    let lease = required(queue.claim(1, 10)?)?;
+    let mut store = FakeStore::default();
+    assert!(matches!(
+        queue.snapshot_upload_step(&root, &lease, &mut store, || 1),
+        Err(TransferError::Source(error)) if error.kind() == io::ErrorKind::NotFound
+    ));
+    fs::write(&path, b"99995678")?;
+    assert!(matches!(
+        queue.snapshot_upload_step(&root, &lease, &mut store, || 2),
+        Err(TransferError::PartMismatch)
+    ));
+    assert!(store.calls.is_empty());
+    assert_eq!(queue.list_jobs(FIRST, 0)?[0].confirmed_parts, 0);
+    fs::write(&path, b"12345678")?;
+    assert_eq!(
+        queue.snapshot_upload_step(&root, &lease, &mut store, || 3)?,
         UploadStep::PartConfirmed
     );
     Ok(())

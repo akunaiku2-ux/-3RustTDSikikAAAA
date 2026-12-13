@@ -78,6 +78,20 @@ impl Queue {
         store: &mut impl PartStore,
         clock: impl Fn() -> i64,
     ) -> Result<UploadStep, TransferError> {
+        if lease.snapshot_key.is_some() {
+            return Err(QueueError::InvalidInput.into());
+        }
+        self.run_upload_step(lease, plan, source, store, clock)
+    }
+
+    pub(super) fn run_upload_step<R: Read + Seek>(
+        &mut self,
+        lease: &Lease,
+        plan: &UploadPlan,
+        source: &mut R,
+        store: &mut impl PartStore,
+        clock: impl Fn() -> i64,
+    ) -> Result<UploadStep, TransferError> {
         let job = lease.job();
         self.check_upload(lease, plan, clock())?;
         let ordinal = usize::try_from(job.confirmed_parts).map_err(|_| QueueError::CorruptState)?;
@@ -122,7 +136,7 @@ impl Queue {
         }
     }
 
-    fn check_upload(
+    pub(super) fn check_upload(
         &mut self,
         lease: &Lease,
         plan: &UploadPlan,

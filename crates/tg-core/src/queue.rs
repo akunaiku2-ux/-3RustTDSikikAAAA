@@ -1,10 +1,12 @@
 mod index;
 mod recovery;
+mod snapshot;
 mod status;
 mod upload;
 
 pub use index::{FolderEntry, SearchHit};
 pub use recovery::RecoveryStep;
+pub use snapshot::SnapshotPolicy;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::path::Path;
 use std::sync::Arc;
@@ -43,6 +45,7 @@ pub struct Lease {
     job: Job,
     generation: i64,
     upload: bool,
+    snapshot_key: Option<String>,
     owner: Arc<()>,
 }
 
@@ -103,7 +106,7 @@ impl Queue {
         let mut db = Connection::open(path)?;
         let schema = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = schema.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
-        if !(0..=6).contains(&version) {
+        if !(0..=7).contains(&version) {
             return Err(QueueError::UnsupportedSchema);
         }
         if version == 0 {
@@ -123,6 +126,9 @@ impl Queue {
         }
         if version <= 5 {
             schema.execute_batch(include_str!("queue/plan.sql"))?;
+        }
+        if version <= 6 {
+            schema.execute_batch(include_str!("queue/snapshot.sql"))?;
         }
         schema.commit()?;
         let mode = db.query_row("PRAGMA journal_mode = WAL", [], |row| {
@@ -292,7 +298,8 @@ fn claim_one(
             "UPDATE jobs SET state=?1, lease_until=?2, generation=generation+1
          WHERE id=(SELECT id FROM jobs WHERE state=?3 ORDER BY id LIMIT 1)
          AND NOT EXISTS (SELECT 1 FROM jobs WHERE state IN (?1, ?4))
-         RETURNING id, account, space, object, checkpoint, generation, upload_plan IS NOT NULL",
+         RETURNING id, account, space, object, checkpoint, generation,
+                   upload_plan IS NOT NULL, snapshot_key",
             params![RUNNING, lease_until, READY, REVIEW],
             |row| {
                 Ok(Lease {
@@ -308,6 +315,7 @@ fn claim_one(
                     },
                     generation: row.get(5)?,
                     upload: row.get(6)?,
+                    snapshot_key: row.get(7)?,
                     owner: Arc::clone(&owner),
                 })
             },
