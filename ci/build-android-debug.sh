@@ -6,26 +6,47 @@ trap 'printf "::error title=Android build::Stage %s failed (line %s, exit %s)\n"
 
 : "${ANDROID_HOME:?Android SDK is required}"
 ndk="$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin"
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk/aarch64-linux-android26-clang"
-export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
-export AR_aarch64_linux_android="$ndk/llvm-ar"
+# Only the isolated emulator job requests x86_64; the artifact job remains arm64.
+abi=${TG_ANDROID_TEST_ABI:-arm64-v8a}
+case "$abi" in
+    arm64-v8a) target=aarch64-linux-android; target_env=AARCH64_LINUX_ANDROID ;;
+    x86_64) target=x86_64-linux-android; target_env=X86_64_LINUX_ANDROID ;;
+    *) echo 'Unsupported Android build ABI' >&2; exit 2 ;;
+esac
+linker="$ndk/$target"26-clang
+target_key=${target//-/_}
+export "CARGO_TARGET_${target_env}_LINKER=$linker"
+export "CC_${target_key}=$linker"
+export "AR_${target_key}=$ndk/llvm-ar"
+export TG_ANDROID_TEST_ABI="$abi"
 export JAVA_HOME="$JAVA_HOME_17_X64"
 export PATH="$JAVA_HOME/bin:$PATH"
 
-test -x "$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+test -x "$linker"
 test -x "$JAVA_HOME/bin/java"
 stage=rust-target
-rustup target add aarch64-linux-android
+rustup target add "$target"
 stage=rust-build
-cargo build --locked --release --target aarch64-linux-android
+cargo build --locked --release --lib --target "$target"
 stage=stage-native-library
-install -Dm644 target/aarch64-linux-android/release/libtg_core.so \
-    android/app/build/rust-libs/arm64-v8a/libtg_core.so
+rm -rf -- android/app/build/rust-libs android/app/build/rust-kotlin
+install -Dm644 "target/$target/release/libtg_core.so" \
+    "android/app/build/rust-libs/$abi/libtg_core.so"
+
+stage=generate-kotlin
+cargo run --locked --release -p tg-core --features bindgen --bin tgcloud-bindgen -- generate \
+    --language kotlin --no-format --metadata-no-deps --out-dir android/app/build/rust-kotlin \
+    "$PWD/target/$target/release/libtg_core.so"
+# Verify the generated API is where the handwritten call expects it.
+grep -REq '^package uniffi\.tg_core$' android/app/build/rust-kotlin
+grep -REq 'suspend fun[[:space:]]+`?prepareLocalStorage`?' android/app/build/rust-kotlin
 
 version=9.7.1
 sha256=acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+stage=bridge-artifacts
+bash ci/stage-android-bridge.sh "$work"
 archive="$work/gradle.zip"
 stage=download-gradle
 curl --fail --silent --show-error --location --retry 2 --max-time 120 \

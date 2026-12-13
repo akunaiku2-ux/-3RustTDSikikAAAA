@@ -11,3 +11,12 @@ crate-type = ["rlib", "cdylib"]
 [dependencies]
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
 sha2 = { version = "=0.10.9", default-features = false }
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
+
+[features]
+bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
+
+[[bin]]
+name = "tgcloud-bindgen"
+path = "src/bindgen.rs"
+required-features = ["bindgen"]

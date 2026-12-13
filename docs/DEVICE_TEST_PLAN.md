@@ -1,6 +1,6 @@
 # Rencana uji Android — belum pernah dieksekusi
 
-Status semua baris: **[BELUM DIVERIFIKASI DI PERANGKAT]**. APK F0 hanya skeleton; tidak berguna untuk menguji transfer/stream. Gunakan build debug yang punya fitur terkait dan data sintetis. Uji Telegram nyata hanya setelah pembatasan [COMPLIANCE](COMPLIANCE.md) selesai dan melalui jalur yang disetujui. Jangan lampirkan nomor, kode login, API hash, token loopback, payload, konfigurasi proxy, atau tangkapan pribadi.
+Status semua baris: **[BELUM DIVERIFIKASI DI PERANGKAT]**. APK offline F4 dapat menguji startup UniFFI/JNA dan pembuatan SQLite privat, tetapi belum dapat menguji transfer/stream. Lihat [build dan uji pembukaan ulang](F4_ANDROID.md). Gunakan build debug yang punya fitur terkait dan data sintetis. Uji Telegram nyata hanya setelah pembatasan [COMPLIANCE](COMPLIANCE.md) selesai dan melalui jalur yang disetujui. Jangan lampirkan nomor, kode login, API hash, token loopback, payload, konfigurasi proxy, atau tangkapan pribadi.
 
 | Tahap | Pemeriksaan | Bukti yang dicatat |
 |---|---|---|

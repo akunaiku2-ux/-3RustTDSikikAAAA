@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">TG Cloud</string>
-    <string name="bootstrap_notice">Build test only. No account or storage access. Not affiliated with Telegram.</string>
+    <string name="storage_opening">Opening local storage…</string>
+    <string name="storage_ready">Local storage ready. Telegram connection is off. Not affiliated with Telegram.</string>
+    <string name="storage_unavailable">Could not open local storage. No connection was attempted.</string>
 </resources>

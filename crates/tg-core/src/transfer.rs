@@ -28,6 +28,16 @@ pub enum StoreError {
     Uncertain,
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub enum StoreProof {
+    /// Authoritative absence after the original attempt has stopped. Not a timed-out lookup.
+    Absent,
+    /// Exact match for the supplied hash/length or full published manifest and target.
+    Exact,
+    /// Partial, inconsistent, or unsupported observations.
+    Unknown,
+}
+
 pub trait PartStore {
     /// Consume exactly one part before reporting success. A part alone is not visible.
     fn put_part(
@@ -40,6 +50,21 @@ pub trait PartStore {
 
     /// Publish only after all parts have been confirmed against this manifest.
     fn publish(&mut self, target: UploadTarget, manifest: &Manifest) -> Result<(), StoreError>;
+
+    /// Read-only observation. Return Unknown if the previous attempt may still commit.
+    fn inspect_part(
+        &mut self,
+        target: UploadTarget,
+        ordinal: usize,
+        part: Part,
+    ) -> Result<StoreProof, StoreError>;
+
+    /// Read-only observation of the entire committed manifest, not just an object name.
+    fn inspect_publication(
+        &mut self,
+        target: UploadTarget,
+        manifest: &Manifest,
+    ) -> Result<StoreProof, StoreError>;
 }
 
 #[derive(Debug)]

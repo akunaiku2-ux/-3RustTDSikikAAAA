@@ -15,3 +15,9 @@ Dibaca dari file lisensi aktual. SHA juga dipin di `ci/references.tsv`. Tidak ad
 
 - rusqlite `0.44.0`: [lisensi MIT pada pin](https://github.com/rusqlite/rusqlite/blob/2bf39cdd95c32d5eb83dd98acda531ac9acbd1b4/LICENSE#L1-L20), [salinan penuh](licenses/rusqlite-MIT.txt). Hanya opsi `bundled`; SQLite bawaan dan transitif masih harus diinventarisasi untuk distribusi.
 - RustCrypto sha2 `0.10.9`: [Cargo.toml pada pin](https://github.com/RustCrypto/hashes/blob/82c36a428f8d6f05f3bfccdedb243e9d1f85359d/sha2/Cargo.toml#L1-L14), [MIT](licenses/sha2-MIT.txt) atau [Apache-2.0](licenses/sha2-APACHE.txt). Hash integritas, bukan enkripsi; tanpa fitur `asm` opsional.
+
+## Android bridge F4
+
+- UniFFI `0.33.0`, upstream [MPL-2.0 at the pinned source](https://github.com/mozilla/uniffi-rs/blob/39baae76c21fc47603f890d702072254592f7dd8/LICENSE), [full text](licenses/uniffi-MPL-2.0.txt). Generator and runtime are unmodified; runtime source pinned separately for distribution compliance. No license-grant claim for transitives.
+- JNA `5.19.1`, pinned [dual license](https://github.com/java-native-access/jna/blob/1a91122853f6ab6f1fb2a4a284a6cf2ed8af0a4d/LICENSE), Apache-2.0 option, [license declaration](licenses/jna-LICENSE.txt) and [full text](licenses/jna-Apache-2.0.txt). The AAR comes from the exact F2 pin and is verified with SHA-256 before Gradle.
+- Coroutine runtime is extracted from the checksum-verified JetBrains Kotlin `2.4.21` compiler distribution, as in the F2 runner. Release still needs a versioned transitive inventory and notice coverage.
