@@ -18,7 +18,9 @@
 
 - `Queue::tick_snapshot` mengambil maksimal satu lease dan melakukan maksimal satu panggilan store. Hasil idle membedakan antrean kosong, lease aktif, review, cooldown, dan job paling awal yang perlu adapter lain. Snapshot worker tidak menyalip job paling awal, tidur, retry, atau merekonsiliasi otomatis. Cooldown dibaca lagi saat menandai lease sebelum I/O; bila sudah aktif, lease dilepas tanpa mengirim atau menandai hasil ambigu.
 
-Urutan lanjutan: adapter perbaikan sumber dan integrasi penjadwal yang memanggil tick → layar antrean dan uji Android → transfer Telegram hanya setelah [kepatuhan](COMPLIANCE.md) dipenuhi. Tidak ada klaim gate F3, runtime ponsel, parity, maupun APK rilis dari fixture ini.
+- Perbaikan snapshot lokal dapat menerima stream sumber pengganti. Seluruh bagian divalidasi terhadap manifest yang sudah dipatok, bukan hanya ordinal berikutnya. Penggantian referensi tidak menimpa file lama atau mengubah checkpoint; repair yang kalah balapan tidak dapat membatalkan hasil repair yang sudah tersimpan.
+
+Urutan lanjutan: pemilihan sumber pengganti di Android dan integrasi penjadwal yang memanggil tick → layar antrean dan uji Android → transfer Telegram hanya setelah [kepatuhan](COMPLIANCE.md) dipenuhi. Tidak ada klaim gate F3, runtime ponsel, parity, maupun APK rilis dari fixture ini.
 
 [HASIL-CI] Commit `b7f54f9`: [push 49079603524](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079603524), [PR 49079607303](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079607303), keduanya **success**. `tg-cloud-arm64-v8a-debug` ID `16662000498`, `ci-report` ID `16661457676`. Sepuluh tes host, cross-build dan verifikasi debug arm64/ELF+ZIP 16 KiB. Startup aplikasi **bukan** tes API Rust; binding belum aktif.
 
