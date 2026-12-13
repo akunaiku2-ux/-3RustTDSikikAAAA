@@ -30,3 +30,15 @@ for marker in (
 ):
     if any(marker.lower() in line.lower() for line in text.splitlines() if line.startswith("e:")):
         print(f"::error title=Kotlin compiler::{marker}")
+
+for line in text.splitlines():
+    if not line.startswith("e:"):
+        continue
+    match = re.search(r"\b(MainActivity|tg_core)\.kt:(\d+):\d+.*Unresolved reference '([a-zA-Z][a-zA-Z0-9_]{0,50})'", line)
+    if match and match[3] in {
+        "uniffi", "tg_core", "LocalStorageStatus", "prepareLocalStorage",
+        "kotlinx", "Dispatchers", "asCoroutineDispatcher", "CoroutineScope",
+        "CancellableContinuation", "InternalCoroutinesApi", "Build", "value", "entries",
+        "Native", "Structure", "Library", "Callback", "Pointer", "sun", "jna",
+    }:
+        print(f"::error title=Kotlin reference::{match[1]}:{match[2]} {match[3]}")

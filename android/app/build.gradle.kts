@@ -23,7 +23,6 @@ android {
 
     sourceSets.named("main") {
         // The CI script stages this directory before Gradle starts; this SourceSet accepts a File.
-        java.srcDir(layout.buildDirectory.dir("rust-kotlin").get().asFile)
         jniLibs.srcDir(layout.buildDirectory.dir("rust-libs").get().asFile)
     }
 }
@@ -31,4 +30,8 @@ android {
 dependencies {
     implementation(files(layout.buildDirectory.file("rust-deps/jna.aar").get().asFile))
     implementation(files(layout.buildDirectory.file("rust-deps/coroutines.jar").get().asFile))
+}
+
+kotlin.sourceSets.named("main") {
+    kotlin.srcDir(layout.buildDirectory.dir("rust-kotlin").get().asFile)
 }
