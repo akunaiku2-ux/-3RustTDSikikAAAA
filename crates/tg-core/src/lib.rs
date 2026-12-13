@@ -8,8 +8,8 @@ mod transfer;
 
 pub use manifest::{DEFAULT_PART_BYTES, DownloadError, Manifest, Part, publish_verified};
 pub use queue::{
-    FolderEntry, Job, JobState, Lease, Queue, QueueError, RecoveryStep, SearchHit, Space,
-    UploadStep,
+    FolderEntry, Job, JobState, Lease, Queue, QueueError, QueueOverview, RecoveryStep, SearchHit,
+    SnapshotIdle, SnapshotPolicy, SnapshotTick, Space, UploadStep,
 };
 pub use transfer::{PartStore, StoreError, StoreProof, TransferError, UploadPlan, UploadTarget};
 

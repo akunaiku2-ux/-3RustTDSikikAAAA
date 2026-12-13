@@ -1,4 +1,4 @@
-use super::{DONE, Queue, QueueError, READY, REVIEW, change_lease};
+use super::{DONE, Queue, QueueError, READY, REVIEW, RUNNING, change_lease, require_one};
 use crate::transfer::CheckedPart;
 use crate::{Lease, PartStore, Space, StoreError, TransferError, UploadPlan, UploadTarget};
 use rusqlite::{OptionalExtension, params};
@@ -78,6 +78,20 @@ impl Queue {
         store: &mut impl PartStore,
         clock: impl Fn() -> i64,
     ) -> Result<UploadStep, TransferError> {
+        if lease.snapshot_key.is_some() {
+            return Err(QueueError::InvalidInput.into());
+        }
+        self.run_upload_step(lease, plan, source, store, clock)
+    }
+
+    pub(super) fn run_upload_step<R: Read + Seek>(
+        &mut self,
+        lease: &Lease,
+        plan: &UploadPlan,
+        source: &mut R,
+        store: &mut impl PartStore,
+        clock: impl Fn() -> i64,
+    ) -> Result<UploadStep, TransferError> {
         let job = lease.job();
         self.check_upload(lease, plan, clock())?;
         let ordinal = usize::try_from(job.confirmed_parts).map_err(|_| QueueError::CorruptState)?;
@@ -94,6 +108,9 @@ impl Queue {
             return Err(TransferError::PartMismatch);
         }
         let Some(part) = parts.get(ordinal).copied() else {
+            if !self.begin_upload_attempt(lease, clock())? {
+                return Ok(UploadStep::Waiting);
+            }
             let result = store.publish(target, plan.manifest());
             return match result {
                 Ok(()) => {
@@ -107,6 +124,9 @@ impl Queue {
             };
         };
         source.seek(SeekFrom::Start(plan.offset(ordinal)))?;
+        if !self.begin_upload_attempt(lease, clock())? {
+            return Ok(UploadStep::Waiting);
+        }
         let mut checked = CheckedPart::new(source, part);
         match store.put_part(target, ordinal, part, &mut checked) {
             Ok(()) => {
@@ -122,7 +142,7 @@ impl Queue {
         }
     }
 
-    fn check_upload(
+    pub(super) fn check_upload(
         &mut self,
         lease: &Lease,
         plan: &UploadPlan,
@@ -132,7 +152,7 @@ impl Queue {
         let (tx, _) = self.at_time(now)?;
         let saved = tx.query_row(
             "SELECT upload_plan FROM jobs WHERE id=?1 AND generation=?2 AND state=1
-             AND lease_until>?3 AND checkpoint=?4",
+             AND lease_until>?3 AND checkpoint=?4 AND store_started=0",
             params![
                 lease.job.id,
                 lease.generation,
@@ -151,6 +171,30 @@ impl Queue {
         }
         tx.commit().map_err(QueueError::from)?;
         Ok(())
+    }
+
+    // Arm immediately before provider I/O. Honor a wait that appeared while the
+    // source was being verified: release the untouched lease without marking ambiguity.
+    fn begin_upload_attempt(&mut self, lease: &Lease, now: i64) -> Result<bool, QueueError> {
+        let (tx, cooldown) = self.at_time(now)?;
+        let armed = now >= cooldown && cooldown != i64::MAX;
+        require_one(tx.execute(
+            "UPDATE jobs SET store_started=?1, state=?2,
+                 lease_until=CASE WHEN ?1 THEN lease_until ELSE NULL END
+             WHERE id=?3 AND generation=?4 AND state=?5 AND lease_until>?6
+             AND checkpoint=?7 AND store_started=0",
+            params![
+                armed,
+                if armed { RUNNING } else { READY },
+                lease.job.id,
+                lease.generation,
+                RUNNING,
+                now,
+                lease.job.confirmed_parts
+            ],
+        )?)?;
+        tx.commit()?;
+        Ok(armed)
     }
 
     fn record_upload_part(&mut self, lease: &Lease, now: i64) -> Result<(), QueueError> {

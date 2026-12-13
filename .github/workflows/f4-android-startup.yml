@@ -10,6 +10,7 @@ on:
       - 'ci/stage-android-bridge.sh'
       - 'ci/gradle-diagnostic.py'
       - 'ci/android-startup-smoke.sh'
+      - 'ci/android-picker-node.py'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
@@ -26,6 +27,22 @@ jobs:
   x86-64-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: debug
+            api: '35'
+            minified: '0'
+            apk: debug/app-debug.apk
+          - variant: minifiedSmoke
+            api: '35'
+            minified: '1'
+            apk: minifiedSmoke/app-minifiedSmoke.apk
+          - variant: debug
+            api: '26'
+            minified: '0'
+            apk: debug/app-debug.apk
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,12 +50,17 @@ jobs:
       - name: Build emulator-only debug APK
         env:
           TG_ANDROID_TEST_ABI: x86_64
+          TG_ANDROID_MINIFIED_SMOKE: ${{ matrix.minified }}
         run: bash ci/build-android-debug.sh
       - name: Verify offline startup and process reopen
-        run: bash ci/android-startup-smoke.sh android/app/build/outputs/apk/debug/app-debug.apk
+        env:
+          SMOKE_API: ${{ matrix.api }}
+          SMOKE_VARIANT: ${{ matrix.variant }}
+          SMOKE_APK: ${{ matrix.apk }}
+        run: bash ci/android-startup-smoke.sh "android/app/build/outputs/apk/$SMOKE_APK" "$SMOKE_VARIANT" "$SMOKE_API"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: f4-android-startup-report
+          name: f4-android-startup-report-api${{ matrix.api }}-${{ matrix.variant }}
           path: android-startup-report.md
           if-no-files-found: error
           retention-days: 14

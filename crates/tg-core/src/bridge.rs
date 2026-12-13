@@ -1,17 +1,27 @@
-use crate::Queue;
+use crate::{Queue, QueueOverview};
 use std::path::Path;
 
 #[derive(uniffi::Enum)]
 pub enum LocalStorageStatus {
-    Ready,
+    ReadyEmpty,
+    ReadyQueued,
+    ReadyPreviouslyRunning,
+    ReadySourceBlocked,
+    ReadyNeedsReview,
+    ReadyCompleted,
     Unavailable,
 }
 
-/// Called by Android on its I/O dispatcher. No network or user files are opened.
+/// Called on Android's I/O dispatcher. No network, source files, or account details.
 #[uniffi::export]
 pub async fn prepare_local_storage(database_path: String) -> LocalStorageStatus {
-    match std::panic::catch_unwind(|| Queue::open(Path::new(&database_path))) {
-        Ok(Ok(_)) => LocalStorageStatus::Ready,
+    match std::panic::catch_unwind(|| Queue::open(Path::new(&database_path))?.overview()) {
+        Ok(Ok(QueueOverview::Empty)) => LocalStorageStatus::ReadyEmpty,
+        Ok(Ok(QueueOverview::Queued)) => LocalStorageStatus::ReadyQueued,
+        Ok(Ok(QueueOverview::PreviouslyRunning)) => LocalStorageStatus::ReadyPreviouslyRunning,
+        Ok(Ok(QueueOverview::SourceBlocked)) => LocalStorageStatus::ReadySourceBlocked,
+        Ok(Ok(QueueOverview::NeedsReview)) => LocalStorageStatus::ReadyNeedsReview,
+        Ok(Ok(QueueOverview::Completed)) => LocalStorageStatus::ReadyCompleted,
         _ => LocalStorageStatus::Unavailable,
     }
 }
