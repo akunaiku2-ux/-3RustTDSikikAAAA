@@ -163,9 +163,10 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
-    fn failed_directory_sync_preserves_verified_destination() -> Result<(), Box<dyn std::error::Error>>
-    {
-        let dir = std::env::temp_dir().join(format!("tg-core-download-sync-{}", std::process::id()));
+    fn failed_directory_sync_preserves_verified_destination()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir =
+            std::env::temp_dir().join(format!("tg-core-download-sync-{}", std::process::id()));
         fs::create_dir(&dir)?;
         struct Cleanup(std::path::PathBuf);
         impl Drop for Cleanup {
@@ -185,11 +186,12 @@ mod tests {
             payload.len() as u64,
         )?;
         let source = |_| Some(Cursor::new(payload));
-        let result = publish_verified_with_sync(&manifest, source, &stage, &destination, |parent| {
-            assert_eq!(parent, cleanup.0);
-            assert_eq!(fs::read(&destination)?, payload);
-            Err(io::Error::other("injected directory sync failure"))
-        });
+        let result =
+            publish_verified_with_sync(&manifest, source, &stage, &destination, |parent| {
+                assert_eq!(parent, cleanup.0);
+                assert_eq!(fs::read(&destination)?, payload);
+                Err(io::Error::other("injected directory sync failure"))
+            });
         assert!(matches!(result, Err(DownloadError::PublishedNotSynced(_))));
         assert!(!stage.exists());
         assert!(matches!(
