@@ -2,19 +2,26 @@ package app.tgcloud.drive
 
 import android.app.Activity
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.Executor
 import uniffi.tg_core.LocalStorageStatus
 import uniffi.tg_core.prepareLocalStorage
 
 class MainActivity : Activity() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    // The pinned core coroutine jar does not install an Android Main dispatcher.
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val main = Executor { task -> check(mainHandler.post(task)) }.asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + main)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
