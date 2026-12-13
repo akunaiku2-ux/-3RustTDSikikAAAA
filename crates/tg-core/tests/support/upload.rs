@@ -13,6 +13,7 @@ struct FakeStore {
     published: Option<UploadTarget>,
     refusal: Option<StoreError>,
     calls: Vec<usize>,
+    publication_uncertain: bool,
 }
 
 impl PartStore for FakeStore {
@@ -47,12 +48,17 @@ impl PartStore for FakeStore {
             return Err(StoreError::Uncertain);
         }
         self.published = Some(target);
-        Ok(())
+        if self.publication_uncertain {
+            Err(StoreError::Uncertain)
+        } else {
+            Ok(())
+        }
     }
 }
 
 #[test]
-fn multipart_round_trip_resumes_after_reopen_and_refusal() -> Result<(), Box<dyn std::error::Error>> {
+fn multipart_round_trip_resumes_after_reopen_and_refusal() -> Result<(), Box<dyn std::error::Error>>
+{
     let scratch = Scratch::create()?;
     let path = scratch.path().join("upload.db");
     let mut queue = Queue::open(&path)?;
@@ -91,7 +97,10 @@ fn multipart_round_trip_resumes_after_reopen_and_refusal() -> Result<(), Box<dyn
         UploadStep::Published
     );
     let target = required(store.published)?;
-    assert_eq!((target.space, target.object, target.job_id), (FIRST, 17, id));
+    assert_eq!(
+        (target.space, target.object, target.job_id),
+        (FIRST, 17, id)
+    );
     assert_eq!(store.calls, [0, 1, 1, 2]);
     assert_eq!(required(queue.get(FIRST, id)?)?.state, JobState::Done);
     let destination = scratch.path().join("download");
@@ -128,5 +137,33 @@ fn modified_payload_never_advances_a_checkpoint() -> Result<(), Box<dyn std::err
     assert_eq!((job.state, job.confirmed_parts), (JobState::NeedsReview, 0));
     assert!(queue.claim(3, 10)?.is_none());
     assert!(store.published.is_none());
+    Ok(())
+}
+
+#[test]
+fn ambiguous_publication_is_not_retried_after_reopen() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("upload.db");
+    let mut queue = Queue::open(&path)?;
+    let plan = UploadPlan::scan(&b""[..], required(NonZeroU64::new(4))?)?;
+    let id = queue.enqueue_upload(FIRST, 1, &plan)?;
+    let lease = required(queue.claim(1, 10)?)?;
+    let mut store = FakeStore {
+        publication_uncertain: true,
+        ..FakeStore::default()
+    };
+    assert!(matches!(
+        queue.upload_step(&lease, &plan, &mut Cursor::new([]), &mut store, || 1),
+        Err(TransferError::StoreUncertain)
+    ));
+    assert_eq!(required(store.published)?.job_id, id);
+    assert!(store.calls.is_empty());
+    drop(queue);
+    let mut queue = Queue::open(&path)?;
+    assert_eq!(
+        required(queue.get(FIRST, id)?)?.state,
+        JobState::NeedsReview
+    );
+    assert!(queue.claim(20, 10)?.is_none());
     Ok(())
 }

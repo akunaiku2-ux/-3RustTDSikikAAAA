@@ -192,3 +192,24 @@ fn fts_tracks_rename_and_scope_after_reopen() -> Result<(), Box<dyn std::error::
 
 #[path = "support/upload.rs"]
 mod upload;
+
+#[test]
+fn upgrades_v2_without_losing_jobs_and_search() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("v2.db");
+    let old = rusqlite::Connection::open(&path)?;
+    old.execute_batch(include_str!("../src/queue/schema.sql"))?;
+    old.execute_batch(include_str!("../src/queue/index.sql"))?;
+    old.execute_batch(
+        "INSERT INTO jobs (id, account, space, object, checkpoint) VALUES (7, 1, 2, 3, 2);
+         INSERT INTO entries (account, space, object, title) VALUES (1, 2, 3, 'fixture lama');",
+    )?;
+    drop(old);
+    let mut queue = Queue::open(&path)?;
+    let job = required(queue.get(FIRST, 7)?)?;
+    assert_eq!((job.object, job.confirmed_parts), (3, 2));
+    assert_eq!(queue.search_titles(FIRST, "fixture")?[0].object, 3);
+    let lease = required(queue.claim(1, 10)?)?;
+    queue.finish(&lease, 2)?;
+    Ok(())
+}

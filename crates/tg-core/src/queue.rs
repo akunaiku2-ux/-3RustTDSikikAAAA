@@ -2,10 +2,10 @@ mod index;
 mod upload;
 
 pub use index::SearchHit;
-pub use upload::UploadStep;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::path::Path;
 use std::sync::Arc;
+pub use upload::UploadStep;
 
 const READY: i64 = 0;
 const RUNNING: i64 = 1;

@@ -96,7 +96,12 @@ impl Queue {
         let saved = tx.query_row(
             "SELECT upload_plan FROM jobs WHERE id=?1 AND generation=?2 AND state=1
              AND lease_until>?3 AND checkpoint=?4",
-            params![lease.job.id, lease.generation, now, lease.job.confirmed_parts],
+            params![
+                lease.job.id,
+                lease.generation,
+                now,
+                lease.job.confirmed_parts
+            ],
             |row| row.get::<_, Option<Vec<u8>>>(0),
         );
         let fingerprint = match saved {
