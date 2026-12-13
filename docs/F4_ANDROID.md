@@ -22,6 +22,8 @@ Pemeriksaan membaca stream sebenarnya (bukan klaim ukuran provider) pada `Dispat
 
 [49102940784](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49102940784), `22175c1`, lulus uji pemilih sistem pada AVD API 35 x86_64 dalam mode pesawat: batal tanpa memilih, file sintetis 24 byte, dan file 16 MiB + 1 byte ditolak. SQLite privat tidak berubah dan nama file fixture tidak muncul di layar TG Cloud. Artefak laporan `16672215414`. Belum ada bukti pada perangkat fisik atau lintas provider/API.
 
+[49104220781](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49104220781), `a8f49dd`, mengulang smoke yang sama pada dua varian di API 35 x86_64: debug biasa (laporan `16672620641`) dan `minifiedSmoke` (laporan `16672506445`). Varian uji memakai paket terpisah `app.tgcloud.drive.smoke`, tanda tangan debug, R8 dan resource shrinking; CI memeriksa mapping R8 dan nama kelas binding langsung JNA, lalu benar-benar menjalankan startup, pembukaan ulang, pemulihan SQLite, ringkasan antrean, dan pemilih file. CI tidak mengunggah APK emulator. Ini bukan verifikasi APK release, obfuscation produksi, pembatalan callback FFI, API 26, atau runtime ARM64.
+
 ## Uji instalasi ARM64
 
 1. Unduh `app-debug.apk` dari artefak CI arm64 pada revisi yang tercatat. Debug, **TIDAK UNTUK PEMBARUAN**. Jangan gunakan untuk menggantikan instalasi dengan kunci berbeda atau menghapus data tanpa persetujuan.
