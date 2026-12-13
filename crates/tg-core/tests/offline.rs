@@ -245,3 +245,80 @@ fn folder_listing_and_moves_are_scoped_after_reopen() -> Result<(), Box<dyn std:
     assert_eq!(queue.search_titles(FIRST, "stok baru")?[0].object, 3);
     Ok(())
 }
+
+#[test]
+fn job_status_pages_preserve_scope_and_read_only_semantics()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("queue.db");
+    let mut queue = Queue::open(&path)?;
+    let other_room = Space {
+        account: FIRST.account,
+        room: FIRST.room + 1,
+    };
+    let id = queue.enqueue(FIRST, 1)?;
+    let other_id = queue.enqueue(OTHER, 1)?;
+    let room_id = queue.enqueue(other_room, 1)?;
+    for object in 2..=52 {
+        queue.enqueue(FIRST, object)?;
+    }
+    let lease = required(queue.claim(10, 5)?)?;
+    queue.confirm_part(&lease, 11, 1)?;
+    let first = queue.list_jobs(FIRST, 0)?;
+    assert_eq!(first.len(), 50);
+    assert_eq!(first[0].id, id);
+    assert_eq!(first[0].state, JobState::Running);
+    assert_eq!(first[0].confirmed_parts, 1);
+    assert!(first.iter().all(|job| job.space == FIRST));
+    assert!(first.windows(2).all(|pair| pair[0].id < pair[1].id));
+    let second = queue.list_jobs(FIRST, required(first.last())?.id)?;
+    assert_eq!(second.len(), 2);
+    assert_eq!(second[0].object, 51);
+    assert_eq!(second[1].object, 52);
+    assert!(queue.list_jobs(FIRST, second[1].id)?.is_empty());
+    assert_eq!(queue.list_jobs(OTHER, 0)?[0].id, other_id);
+    assert_eq!(queue.list_jobs(other_room, 0)?[0].id, room_id);
+    assert!(matches!(
+        queue.list_jobs(FIRST, -1),
+        Err(QueueError::InvalidInput)
+    ));
+    // Reads neither mark the expired lease nor advance the scheduler clock.
+    assert_eq!(queue.list_jobs(FIRST, 0)?[0].state, JobState::Running);
+    assert!(queue.claim(14, 5)?.is_none());
+    assert!(queue.claim(15, 5)?.is_none());
+    drop(queue);
+    let queue = Queue::open(&path)?;
+    let reviewed = queue.list_jobs(FIRST, 0)?[0];
+    assert_eq!(reviewed.state, JobState::NeedsReview);
+    assert_eq!(reviewed.confirmed_parts, 1);
+    Ok(())
+}
+
+#[test]
+fn version_four_queue_accepts_status_index_without_losing_jobs()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("queue.db");
+    let old = rusqlite::Connection::open(&path)?;
+    for migration in [
+        include_str!("../src/queue/schema.sql"),
+        include_str!("../src/queue/index.sql"),
+        include_str!("../src/queue/upload.sql"),
+        include_str!("../src/queue/folders.sql"),
+    ] {
+        old.execute_batch(migration)?;
+    }
+    old.execute(
+        "INSERT INTO jobs (id, account, space, object, checkpoint, state) VALUES (14, 1, 2, 8, 3, 3)",
+        [],
+    )?;
+    drop(old);
+    let queue = Queue::open(&path)?;
+    let jobs = queue.list_jobs(FIRST, 0)?;
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].id, 14);
+    assert_eq!(jobs[0].object, 8);
+    assert_eq!(jobs[0].confirmed_parts, 3);
+    assert_eq!(jobs[0].state, JobState::NeedsReview);
+    Ok(())
+}

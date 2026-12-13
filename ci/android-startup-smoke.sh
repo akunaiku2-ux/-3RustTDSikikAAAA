@@ -10,10 +10,23 @@ serial=emulator-5554
 pkg=app.tgcloud.drive
 emulator_pid=
 cleanup() {
+    # Do not let teardown hide the assertion that failed. Wait for the emulator to
+    # stop writing the AVD before removing its build-runner-only directory.
+    local result=$?
+    trap - ERR EXIT
     if [[ -n "$emulator_pid" ]]; then
-        timeout 10 adb -s "$serial" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true
+        timeout 10 adb -s "$serial" emu kill >/dev/null 2>&1 || true
+        for _ in {1..10}; do
+            kill -0 "$emulator_pid" 2>/dev/null || break
+            sleep 1
+        done
+        kill -KILL "$emulator_pid" 2>/dev/null || true
+        wait "$emulator_pid" 2>/dev/null || true
     fi
-    rm -rf -- "$work"
+    if ! rm -rf -- "$work"; then
+        echo '::warning title=Android startup smoke::Could not remove the temporary emulator directory'
+    fi
+    exit "$result"
 }
 trap cleanup EXIT
 stage=apk-input
@@ -66,7 +79,8 @@ open_and_check() {
     timeout 30 adb shell am start -W -n "$pkg/.MainActivity"
     local attempt
     for attempt in {1..6}; do
-        if timeout 10 adb shell uiautomator dump /data/local/tmp/tg-startup.xml >/dev/null &&
+        if timeout 5 adb shell rm -f /data/local/tmp/tg-startup.xml &&
+            timeout 10 adb shell uiautomator dump /data/local/tmp/tg-startup.xml >/dev/null &&
             timeout 5 adb shell cat /data/local/tmp/tg-startup.xml > "$work/ui.xml" &&
             python3 - "$work/ui.xml" <<'PY'
 import sys
@@ -102,14 +116,20 @@ first=$(db_identity)
 # Check the fixture's SQLite magic, not the contents of any SQLite rows.
 test "$(adb exec-out run-as "$pkg" head -c 15 databases/offline.db)" = 'SQLite format 3'
 
-stage=process-reopen
+echo '::notice title=Android startup smoke::First launch reached ready and created private SQLite'
+
+stage=force-stop
 adb shell am force-stop "$pkg"
 if adb shell pidof "$pkg"; then
     echo 'TG Cloud process is still running after force-stop' >&2
     exit 1
 fi
+stage=process-reopen
 open_and_check
-test "$first" = "$(db_identity)"
+stage=file-reuse
+second=$(db_identity)
+test "$first" = "$second"
+echo '::notice title=Android startup smoke::Relaunch reached ready and reused private SQLite'
 
 {
     echo '# F4 Android startup smoke'
