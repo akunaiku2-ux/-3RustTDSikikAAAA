@@ -122,7 +122,9 @@ if adb shell pm list packages "$pkg" | grep -Fxq "package:$pkg"; then
     exit 1
 fi
 adb install "$apk"
-adb shell run-as "$pkg" test ! -e databases/offline.db
+if [[ "$api" == 35 ]]; then
+    adb shell run-as "$pkg" test ! -e databases/offline.db
+fi
 
 open_and_check() {
     local expected=$1
@@ -164,6 +166,30 @@ PY
     printf 'Expected storage status (%s) not found in the application UI\n' "$expected" >&2
     return 1
 }
+
+if [[ "$api" == 26 ]]; then
+    # The older image did not support our run-as fixture commands. Keep this
+    # check at the app boundary: real install, ready UI, process death and ready UI.
+    stage=first-open
+    open_and_check ready
+    stage=force-stop
+    timeout 10 adb shell am force-stop "$pkg"
+    if adb shell pidof "$pkg"; then
+        echo 'TG Cloud process is still running after force-stop' >&2
+        exit 1
+    fi
+    stage=process-reopen
+    open_and_check ready
+    echo '::notice title=API 26 startup::Install, first launch, and process reopen reached the ready SQLite and empty queue states'
+    {
+        echo '# F4 Android API 26 startup smoke'
+        printf -- '- Run: %s/%s/actions/runs/%s\n- Commit: `%s`\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
+        echo '- API 26 x86_64 emulator, debug APK, airplane mode with no default network.'
+        echo '- Install, cold start and start after force-stop displayed ready SQLite and a new empty queue.'
+        echo '- No direct inspection of private SQLite, fixture import, R8, SAF, ARM64 or physical device verification.'
+    } | tee android-startup-report.md >> "$GITHUB_STEP_SUMMARY"
+    exit 0
+fi
 
 db_identity() {
     adb shell run-as "$pkg" test -s databases/offline.db
@@ -283,36 +309,32 @@ pick_fixture() {
     fi
 }
 
-# Automating DocumentsUI labels is version-specific; the API 26 slice is
-# intentionally limited to native startup, process reopen, and queue overview.
-if [[ "$api" == 35 ]]; then
-    stage=file-picker-cancel
-    tap_picker_node pick
-    locate_picker_node picker
-    adb shell input keyevent KEYCODE_BACK
-    locate_picker_node cancelled >/dev/null
+stage=file-picker-cancel
+tap_picker_node pick
+locate_picker_node picker
+adb shell input keyevent KEYCODE_BACK
+locate_picker_node cancelled >/dev/null
 
-    stage=file-picker-fixtures
-    printf 'offline probe fixture!!!' > "$work/tgc-probe-small.txt"
-    test "$(stat -c '%s' "$work/tgc-probe-small.txt")" = 24
-    truncate -s $((16 * 1024 * 1024 + 1)) "$work/tgc-probe-large.txt"
-    adb shell mkdir -p /sdcard/Download
-    adb push "$work/tgc-probe-small.txt" /sdcard/Download/tgc-probe-small.txt
-    adb push "$work/tgc-probe-large.txt" /sdcard/Download/tgc-probe-large.txt
-    before_probe=$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)
+stage=file-picker-fixtures
+printf 'offline probe fixture!!!' > "$work/tgc-probe-small.txt"
+test "$(stat -c '%s' "$work/tgc-probe-small.txt")" = 24
+truncate -s $((16 * 1024 * 1024 + 1)) "$work/tgc-probe-large.txt"
+adb shell mkdir -p /sdcard/Download
+adb push "$work/tgc-probe-small.txt" /sdcard/Download/tgc-probe-small.txt
+adb push "$work/tgc-probe-large.txt" /sdcard/Download/tgc-probe-large.txt
+before_probe=$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)
 
-    stage=file-picker-readable
-    pick_fixture small
-    locate_picker_node readable >/dev/null
+stage=file-picker-readable
+pick_fixture small
+locate_picker_node readable >/dev/null
 
-    stage=file-picker-too-large
-    pick_fixture large
-    locate_picker_node too-large >/dev/null
+stage=file-picker-too-large
+pick_fixture large
+locate_picker_node too-large >/dev/null
 
-    stage=file-picker-read-only
-    test "$before_probe" = "$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
-    echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over-limit file, and unchanged offline DB passed'
-fi
+stage=file-picker-read-only
+test "$before_probe" = "$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
+echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over-limit file, and unchanged offline DB passed'
 
 {
     echo '# F4 Android startup smoke'
@@ -324,10 +346,6 @@ fi
     echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
     echo '- A directory blocking the database path produced an unavailable state; restoring the original file returned to ready.'
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
-    if [[ "$api" == 35 ]]; then
-        echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
-    else
-        echo '- Platform file picker was not exercised on API 26.'
-    fi
+    echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
     echo '- Does not verify ARM64, physical devices, release signing or Telegram.'
 } | tee android-startup-report.md >> "$GITHUB_STEP_SUMMARY"
