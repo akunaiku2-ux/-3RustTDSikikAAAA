@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tg_core::{
     DownloadError, JobState, Manifest, Part, Queue, QueueError, QueueOverview, Space,
-    publish_verified,
+    publish_verified, publish_verified_cancellable,
 };
 
 const FIRST: Space = Space {
@@ -151,6 +151,40 @@ fn verified_download_never_replaces_an_existing_destination()
     assert!(publish_verified(&manifest, |i| parts.get(i).map(Cursor::new), &stage, &dest).is_err());
     assert_eq!(fs::read(&dest)?, b"existing content");
     assert!(!stage.exists());
+    Ok(())
+}
+
+#[test]
+fn empty_download_can_cancel_before_staging_or_before_linking()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let stage = scratch.path().join("stage");
+    let destination = scratch.path().join("download");
+    let manifest = Manifest::v1(Vec::new(), 0)?;
+    let no_parts = |_| -> Option<Cursor<&[u8]>> { unreachable!() };
+
+    fs::write(&stage, b"another attempt")?;
+    assert!(matches!(
+        publish_verified_cancellable(&manifest, no_parts, &stage, &destination, || false),
+        Err(DownloadError::Cancelled)
+    ));
+    assert_eq!(fs::read(&stage)?, b"another attempt");
+    fs::remove_file(&stage)?;
+    assert!(!destination.exists());
+
+    let mut checks = 0;
+    assert!(matches!(
+        publish_verified_cancellable(&manifest, no_parts, &stage, &destination, || {
+            checks += 1;
+            checks < 3 // Empty manifest: before staging, before file sync, then before link.
+        }),
+        Err(DownloadError::Cancelled)
+    ));
+    assert_eq!(checks, 3);
+    assert!(!stage.exists());
+    assert!(!destination.exists());
+    publish_verified(&manifest, no_parts, &stage, &destination)?;
+    assert_eq!(fs::metadata(destination)?.len(), 0);
     Ok(())
 }
 

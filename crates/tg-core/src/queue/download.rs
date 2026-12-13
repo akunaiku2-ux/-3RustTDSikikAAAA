@@ -1,6 +1,6 @@
 use super::upload::decode_saved_plan;
 use super::{DONE, Queue, QueueError};
-use crate::{DownloadError, Space, UploadTarget, publish_verified};
+use crate::{DownloadError, Space, UploadTarget, publish_verified_cancellable};
 use rusqlite::{OptionalExtension, params};
 use std::io::Read;
 use std::path::Path;
@@ -44,9 +44,24 @@ impl Queue {
         &self,
         space: Space,
         id: i64,
+        open_part: impl FnMut(UploadTarget, usize) -> Option<R>,
+        stage: &Path,
+        destination: &Path,
+    ) -> Result<(), SavedDownloadError> {
+        self.publish_saved_download_cancellable(space, id, open_part, stage, destination, || true)
+    }
+
+    /// Like [`Self::publish_saved_download`], stopping before publication when
+    /// `keep_going` returns `false`. An in-progress blocking read or sync cannot
+    /// be interrupted. A verified file already linked is kept.
+    pub fn publish_saved_download_cancellable<R: Read>(
+        &self,
+        space: Space,
+        id: i64,
         mut open_part: impl FnMut(UploadTarget, usize) -> Option<R>,
         stage: &Path,
         destination: &Path,
+        keep_going: impl FnMut() -> bool,
     ) -> Result<(), SavedDownloadError> {
         if space.account <= 0 || space.room <= 0 || id <= 0 {
             return Err(SavedDownloadError::Queue(QueueError::InvalidInput));
@@ -79,11 +94,12 @@ impl Queue {
             object,
             job_id: id,
         };
-        publish_verified(
+        publish_verified_cancellable(
             plan.manifest(),
             |ordinal| open_part(target, ordinal),
             stage,
             destination,
+            keep_going,
         )
         .map_err(SavedDownloadError::Download)
     }

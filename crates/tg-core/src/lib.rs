@@ -6,7 +6,9 @@ mod manifest;
 mod queue;
 mod transfer;
 
-pub use manifest::{DEFAULT_PART_BYTES, DownloadError, Manifest, Part, publish_verified};
+pub use manifest::{
+    DEFAULT_PART_BYTES, DownloadError, Manifest, Part, publish_verified, publish_verified_cancellable,
+};
 pub use queue::{
     FolderEntry, Job, JobState, Lease, Queue, QueueError, QueueOverview, RecoveryStep,
     SavedDownloadError, SearchHit, SnapshotAudit, SnapshotIdle, SnapshotPolicy,

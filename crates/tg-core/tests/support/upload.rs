@@ -484,6 +484,33 @@ fn private_snapshots_resume_without_the_original_and_keep_scopes_separate()
         assert_eq!(requested, target);
         store.parts.get(&(requested, ordinal)).map(Cursor::new)
     };
+    // After one read, cancel before the length probe or another part is opened.
+    struct CancelAfterRead<'a>(&'a Cell<usize>);
+    impl Read for CancelAfterRead<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            assert_eq!(self.0.replace(1), 0);
+            buffer[0] = b'0';
+            Ok(1)
+        }
+    }
+    let reads = Cell::new(0);
+    assert!(matches!(
+        queue.publish_saved_download_cancellable(
+            FIRST,
+            first,
+            |requested, ordinal| {
+                assert_eq!((requested, ordinal), (target, 0));
+                Some(CancelAfterRead(&reads))
+            },
+            &stage,
+            &destination,
+            || reads.get() == 0,
+        ),
+        Err(SavedDownloadError::Download(DownloadError::Cancelled))
+    ));
+    assert_eq!(reads.get(), 1);
+    assert!(!stage.exists());
+    assert!(!destination.exists());
     queue.publish_saved_download(FIRST, first, open_part, &stage, &destination)?;
     assert_eq!(fs::read(&destination)?, b"0123456789");
     assert!(matches!(
