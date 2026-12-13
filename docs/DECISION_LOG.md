@@ -17,3 +17,4 @@
 - 2026-12-13 — Torrent tetap nonaktif: librqbit kandidat Rust, libtorrent pembanding metadata; kedua link arm64 berhasil tetapi tidak membuktikan quota, transfer, cancel atau ukuran APK.
 - 2026-12-13 — F3 mulai pada irisan offline yang tidak bergantung pada provider Android/MTProto. Lock produk rusqlite + sha2 dibentuk di GitHub [49078051829](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49078051829), artefak `16661121453`; build normal tetap `--locked`.
 - 2026-12-13 — Lease antrean yang habis menandai *perlu rekonsiliasi*; jangan otomatis ulangi I/O tak pasti. Publikasi verified-download memakai hard-link no-clobber pada satu filesystem privat; bukan janji tentang SAF atau durability metadata direktori setelah mati daya.
+- 2026-12-13 — Pisahkan G-F2 offline (termasuk probe platform AVD API 35) dari eksekusi ARM64/JNA fisik dan DNS/TLS jaringan pada F4. Jangan ekspor APK fixture atau hapus batasan provider.
