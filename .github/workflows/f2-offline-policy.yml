@@ -1,0 +1,39 @@
+name: F2 offline policy and torrent
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths: ['spikes/offline-policy/**', '.github/workflows/f2-offline-policy.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: f2-offline-policy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Probe ${{ matrix.kind }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [cooldown, torrent]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          PROBE: ${{ matrix.kind }}
+        run: time bash spikes/offline-policy/run.sh "$PROBE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: f2-${{ matrix.kind }}
+          path: |
+            spike-report.md
+            spike-Cargo.lock
+            elf-layout.txt
+          if-no-files-found: error
+          retention-days: 14
