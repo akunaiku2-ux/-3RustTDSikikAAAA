@@ -29,7 +29,7 @@ jobs:
           cp "$work/Cargo.lock" f4-Cargo.lock
           hash=$(sha256sum f4-Cargo.lock | cut -d' ' -f1)
           printf '::notice title=F4 lock SHA256::%s\n' "$hash"
-          gzip -n -c f4-Cargo.lock | base64 -w 0 | fold -w 700 | awk '{printf "::notice title=F4 lock part %03d::%s\n", NR, $0}'
+          gzip -n -c f4-Cargo.lock | base64 -w 0 | fold -w 1024 | awk '{printf "::notice title=F4 lock part %03d::%s\n", NR, $0}'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: f4-Cargo-lock-bootstrap
