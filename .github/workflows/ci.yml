@@ -42,6 +42,8 @@ jobs:
             esac
           fi
           printf 'android=%s\n' "$android" >> "$GITHUB_OUTPUT"
+      - name: Test bounded Gradle retry with a fixture executable
+        run: bash ci/test-android-gradle-retry.sh
       - name: Format, lint, test and compile Rust
         run: |
           cargo fmt --all --check

@@ -62,13 +62,8 @@ stage=verify-gradle
 printf '%s  %s\n' "$sha256" "$archive" | sha256sum --check --status
 unzip -q "$archive" -d "$work"
 stage=gradle
-log="$work/gradle.log"
-if ! "$work/gradle-$version/bin/gradle" --console=plain --no-daemon --project-dir android \
-    "${tasks[@]}" 2>&1 | tee "$log"; then
-    # This job has no secret inputs. Keep the exception summary short and strip locators/tokens.
-    python3 ci/gradle-diagnostic.py "$log"
-    false
-fi
+bash ci/run-android-gradle.sh "$work/gradle-$version/bin/gradle" "$work/gradle.log" \
+    --console=plain --no-daemon --project-dir android "${tasks[@]}"
 
 if [[ ${TG_ANDROID_MINIFIED_SMOKE:-0} == 1 ]]; then
     stage=verify-minified-variant

@@ -9,6 +9,7 @@ on:
       - 'ci/build-android-debug.sh'
       - 'ci/stage-android-bridge.sh'
       - 'ci/gradle-diagnostic.py'
+      - 'ci/run-android-gradle.sh'
       - 'ci/android-startup-smoke.sh'
       - 'ci/android-picker-node.py'
       - 'Cargo.toml'
