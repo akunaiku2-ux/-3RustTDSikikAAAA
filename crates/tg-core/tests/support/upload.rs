@@ -965,3 +965,39 @@ fn snapshot_audit_does_not_follow_scope_symlinks() -> Result<(), Box<dyn std::er
     ));
     Ok(())
 }
+
+#[test]
+fn expired_undispatched_snapshot_is_reclaimed_without_inspection()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("queue.db");
+    let root = scratch.path().join("snapshots");
+    let mut original = Queue::open(&path)?;
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 4,
+    };
+    let id = original.enqueue_snapshot_upload(&root, FIRST, 1, &b"abcd"[..], policy, || true)?;
+    let old = required(original.claim(1, 4)?)?;
+    let mut reopened = Queue::open(&path)?;
+    let mut store = FakeStore::default();
+    assert!(matches!(
+        reopened.tick_snapshot(&root, &mut store, 4, || 4)?,
+        SnapshotTick::Idle(SnapshotIdle::ActiveLease)
+    ));
+    let new = required(reopened.claim(5, 4)?)?;
+    assert_eq!(new.job().id, id);
+    assert_eq!(new.job().confirmed_parts, 0);
+    assert!(matches!(
+        original.snapshot_upload_step(&root, &old, &mut store, || 5),
+        Err(TransferError::Queue(QueueError::StaleLease))
+    ));
+    assert!(store.calls.is_empty());
+    assert_eq!(
+        reopened.snapshot_upload_step(&root, &new, &mut store, || 5)?,
+        UploadStep::PartConfirmed
+    );
+    assert_eq!(store.calls, [0]);
+    assert_eq!(store.inspected, 0);
+    Ok(())
+}

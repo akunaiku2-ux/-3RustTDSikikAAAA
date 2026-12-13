@@ -145,7 +145,7 @@ impl Queue {
     fn block_source(&mut self, lease: &Lease, now: i64) -> Result<(), QueueError> {
         let (tx, _) = self.at_time(now)?;
         require_one(tx.execute(
-            "UPDATE jobs SET state=?1, lease_until=NULL, source_blocked=1
+            "UPDATE jobs SET state=?1, lease_until=NULL, source_blocked=1, guarded_claim=0
              WHERE id=?2 AND generation=?3 AND state=?4 AND lease_until>?5
              AND store_started=0 AND snapshot_key IS NOT NULL",
             params![READY, lease.job.id, lease.generation, RUNNING, now],

@@ -392,3 +392,34 @@ fn queue_overview_prioritizes_repair_attention_without_exposing_scope()
     assert_eq!(queue.list_jobs(FIRST, 0)?.len(), 1);
     Ok(())
 }
+
+#[test]
+fn migrating_v8_keeps_active_snapshot_claim_conservative() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("queue.db");
+    let old = rusqlite::Connection::open(&path)?;
+    for migration in [
+        include_str!("../src/queue/schema.sql"),
+        include_str!("../src/queue/index.sql"),
+        include_str!("../src/queue/upload.sql"),
+        include_str!("../src/queue/folders.sql"),
+        include_str!("../src/queue/status.sql"),
+        include_str!("../src/queue/plan.sql"),
+        include_str!("../src/queue/snapshot.sql"),
+        include_str!("../src/queue/source-state.sql"),
+    ] {
+        old.execute_batch(migration)?;
+    }
+    old.execute(
+        "INSERT INTO jobs (id, account, space, object, state, lease_until, generation,
+           upload_plan, plan_bytes, snapshot_key)
+         VALUES (1, 1, 2, 3, 1, 5, 1, zeroblob(32), x'01', '00000000000000000000000000000000')",
+        [],
+    )?;
+    drop(old);
+    let mut queue = Queue::open(&path)?;
+    queue.enqueue(OTHER, 2)?;
+    assert!(queue.claim(5, 4)?.is_none());
+    assert_eq!(required(queue.get(FIRST, 1)?)?.state, JobState::NeedsReview);
+    Ok(())
+}

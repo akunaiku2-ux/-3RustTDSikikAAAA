@@ -100,7 +100,8 @@ impl From<rusqlite::Error> for QueueError {
 }
 
 /// Synchronous SQLite owner. Call from a blocking worker, never from Android's UI.
-/// One global dispatch lane; expired transfers require reconciliation before replay.
+/// One global dispatch lane. Expired transfers require reconciliation unless the
+/// current snapshot claim durably proves no store dispatch.
 pub struct Queue {
     db: Connection,
     owner: Arc<()>,
@@ -111,7 +112,7 @@ impl Queue {
         let mut db = Connection::open(path)?;
         let schema = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = schema.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
-        if !(0..=8).contains(&version) {
+        if !(0..=9).contains(&version) {
             return Err(QueueError::UnsupportedSchema);
         }
         if version == 0 {
@@ -137,6 +138,9 @@ impl Queue {
         }
         if version <= 7 {
             schema.execute_batch(include_str!("queue/source-state.sql"))?;
+        }
+        if version <= 8 {
+            schema.execute_batch(include_str!("queue/guarded-claim.sql"))?;
         }
         schema.commit()?;
         let mode = db.query_row("PRAGMA journal_mode = WAL", [], |row| {
@@ -200,8 +204,9 @@ impl Queue {
         let owner = Arc::clone(&self.owner);
         let (tx, cooldown) = self.at_time(now)?;
         tx.execute(
-            "UPDATE jobs SET state=?1, lease_until=NULL WHERE state=?2 AND lease_until<=?3",
-            params![REVIEW, RUNNING, now],
+            "UPDATE jobs SET state=CASE WHEN guarded_claim=1 AND store_started=0 THEN ?1 ELSE ?2 END,
+             lease_until=NULL, guarded_claim=0 WHERE state=?3 AND lease_until<=?4",
+            params![READY, REVIEW, RUNNING, now],
         )?;
         let dispatch = if now < cooldown || cooldown == i64::MAX {
             Dispatch::Idle(SnapshotIdle::CoolingDown { until: cooldown })
@@ -252,7 +257,7 @@ impl Queue {
         record_refusal_hold(&tx, now, seconds)?;
         // Persist the provider wait even if the lease expired during the call.
         tx.execute(
-            "UPDATE jobs SET state=?1, lease_until=NULL
+            "UPDATE jobs SET state=?1, lease_until=NULL, guarded_claim=0
              WHERE id=?2 AND generation=?3 AND state IN (?4, ?5)",
             params![READY, lease.job.id, lease.generation, RUNNING, REVIEW],
         )?;
@@ -338,7 +343,8 @@ fn claim_one(
 ) -> Result<Option<Lease>, QueueError> {
     let lease = tx
         .query_row(
-            "UPDATE jobs SET state=?1, lease_until=?2, generation=generation+1, store_started=0
+            "UPDATE jobs SET state=?1, lease_until=?2, generation=generation+1, store_started=0,
+         guarded_claim=(snapshot_key IS NOT NULL)
          WHERE id=(SELECT id FROM jobs WHERE state=?3 AND source_blocked=0 ORDER BY id LIMIT 1)
          AND (NOT ?5 OR snapshot_key IS NOT NULL)
          AND NOT EXISTS (SELECT 1 FROM jobs WHERE state IN (?1, ?4))
@@ -381,7 +387,8 @@ fn change_lease(
     state: i64,
 ) -> Result<(), QueueError> {
     require_one(tx.execute(
-        "UPDATE jobs SET state=?1, lease_until=NULL WHERE id=?2 AND generation=?3 AND state=?4
+        "UPDATE jobs SET state=?1, lease_until=NULL, guarded_claim=0
+         WHERE id=?2 AND generation=?3 AND state=?4
          AND lease_until>?5",
         params![state, lease.job.id, lease.generation, RUNNING, now],
     )?)
