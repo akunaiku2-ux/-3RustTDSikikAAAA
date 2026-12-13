@@ -1,4 +1,4 @@
-use super::{DONE, Queue, QueueError, READY, REVIEW, change_lease};
+use super::{DONE, Queue, QueueError, READY, REVIEW, RUNNING, change_lease, require_one};
 use crate::transfer::CheckedPart;
 use crate::{Lease, PartStore, Space, StoreError, TransferError, UploadPlan, UploadTarget};
 use rusqlite::{OptionalExtension, params};
@@ -108,6 +108,7 @@ impl Queue {
             return Err(TransferError::PartMismatch);
         }
         let Some(part) = parts.get(ordinal).copied() else {
+            self.begin_upload_attempt(lease, clock())?;
             let result = store.publish(target, plan.manifest());
             return match result {
                 Ok(()) => {
@@ -121,6 +122,7 @@ impl Queue {
             };
         };
         source.seek(SeekFrom::Start(plan.offset(ordinal)))?;
+        self.begin_upload_attempt(lease, clock())?;
         let mut checked = CheckedPart::new(source, part);
         match store.put_part(target, ordinal, part, &mut checked) {
             Ok(()) => {
@@ -146,7 +148,7 @@ impl Queue {
         let (tx, _) = self.at_time(now)?;
         let saved = tx.query_row(
             "SELECT upload_plan FROM jobs WHERE id=?1 AND generation=?2 AND state=1
-             AND lease_until>?3 AND checkpoint=?4",
+             AND lease_until>?3 AND checkpoint=?4 AND store_started=0",
             params![
                 lease.job.id,
                 lease.generation,
@@ -164,6 +166,19 @@ impl Queue {
             return Err(TransferError::PlanChanged);
         }
         tx.commit().map_err(QueueError::from)?;
+        Ok(())
+    }
+
+    // Arm the crash barrier immediately before provider I/O. A lost commit/response
+    // cannot lead to a second operation on this lease, even if the process survived.
+    fn begin_upload_attempt(&mut self, lease: &Lease, now: i64) -> Result<(), QueueError> {
+        let (tx, _) = self.at_time(now)?;
+        require_one(tx.execute(
+            "UPDATE jobs SET store_started=1 WHERE id=?1 AND generation=?2 AND state=?3
+             AND lease_until>?4 AND checkpoint=?5 AND store_started=0",
+            params![lease.job.id, lease.generation, RUNNING, now, lease.job.confirmed_parts],
+        )?)?;
+        tx.commit()?;
         Ok(())
     }
 

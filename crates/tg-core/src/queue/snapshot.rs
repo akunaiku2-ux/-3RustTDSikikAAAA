@@ -1,7 +1,7 @@
-use super::{Lease, Queue, QueueError, Space, UploadStep};
+use super::{Lease, Queue, QueueError, READY, RUNNING, Space, UploadStep, require_one};
 use crate::transfer::CheckedPart;
 use crate::{PartStore, TransferError, UploadPlan};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::num::NonZeroU64;
@@ -103,22 +103,77 @@ impl Queue {
             .ok_or(QueueError::CorruptState)?;
         self.check_upload(lease, &plan, clock())?;
         let path = snapshot_path(root, job.space, key)?;
-        let metadata = fs::symlink_metadata(&path)?;
-        if !metadata.is_file() || metadata.len() != plan.manifest().bytes() {
-            return Err(TransferError::PartMismatch);
-        }
-        let mut file = File::open(path)?;
-        let ordinal = usize::try_from(job.confirmed_parts).map_err(|_| QueueError::CorruptState)?;
-        if let Some(part) = plan.manifest().parts().get(ordinal).copied() {
-            // Verify only this ordinal before calling the store. The dispatch path
-            // checks the bytes again as the store consumes the same open file.
-            file.seek(SeekFrom::Start(plan.offset(ordinal)))?;
-            let mut checked = CheckedPart::new(&mut file, part);
-            io::copy(&mut checked, &mut io::sink())?;
-            checked.verify()?;
-        }
+        let mut file = match verify_source(&path, &plan, job.confirmed_parts) {
+            Ok(file) => file,
+            Err(error @ (TransferError::Source(_) | TransferError::PartMismatch)) => {
+                self.block_source(lease, clock())?;
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
         self.run_upload_step(lease, &plan, &mut file, store, clock)
     }
+
+    fn block_source(&mut self, lease: &Lease, now: i64) -> Result<(), QueueError> {
+        let (tx, _) = self.at_time(now)?;
+        require_one(tx.execute(
+            "UPDATE jobs SET state=?1, lease_until=NULL, source_blocked=1
+             WHERE id=?2 AND generation=?3 AND state=?4 AND lease_until>?5
+             AND store_started=0 AND snapshot_key IS NOT NULL",
+            params![READY, lease.job.id, lease.generation, RUNNING, now],
+        )?)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Requeue a local-only failure after the trusted snapshot adapter restored the file.
+    /// Checks scope, immutable plan and the current ordinal without touching store or clock.
+    pub fn resume_repaired_snapshot(
+        &self,
+        root: &Path,
+        space: Space,
+        id: i64,
+    ) -> Result<(), TransferError> {
+        let saved = self
+            .db
+            .query_row(
+                "SELECT snapshot_key, checkpoint, generation FROM jobs
+                 WHERE id=?1 AND account=?2 AND space=?3 AND state=?4 AND source_blocked=1",
+                params![id, space.account, space.room, READY],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?)),
+            )
+            .optional()
+            .map_err(QueueError::from)?;
+        let (key, checkpoint, generation) = saved.ok_or(QueueError::StaleLease)?;
+        let plan = self.load_upload_plan(space, id)?.ok_or(QueueError::CorruptState)?;
+        verify_source(&snapshot_path(root, space, &key)?, &plan, checkpoint)?;
+        require_one(self.db.execute(
+            "UPDATE jobs SET source_blocked=0, generation=generation+1
+             WHERE id=?1 AND account=?2 AND space=?3 AND state=?4 AND source_blocked=1
+             AND generation=?5 AND checkpoint=?6 AND snapshot_key=?7",
+            params![id, space.account, space.room, READY, generation, checkpoint, key],
+        ).map_err(QueueError::from)?)?;
+        Ok(())
+    }
+}
+
+fn verify_source(path: &Path, plan: &UploadPlan, checkpoint: i64) -> Result<File, TransferError> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.is_file() || metadata.len() != plan.manifest().bytes() {
+        return Err(TransferError::PartMismatch);
+    }
+    let mut file = File::open(path)?;
+    let ordinal = usize::try_from(checkpoint).map_err(|_| QueueError::CorruptState)?;
+    let parts = plan.manifest().parts();
+    if let Some(part) = parts.get(ordinal).copied() {
+        file.seek(SeekFrom::Start(plan.offset(ordinal)))?;
+        let mut checked = CheckedPart::new(&mut file, part);
+        io::copy(&mut checked, &mut io::sink())?;
+        checked.verify()?;
+    } else if ordinal != parts.len() {
+        return Err(QueueError::CorruptState.into());
+    }
+    Ok(file)
 }
 
 fn snapshot_path(root: &Path, space: Space, key: &str) -> Result<PathBuf, QueueError> {

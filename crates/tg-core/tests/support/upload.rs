@@ -1,5 +1,6 @@
 use super::{FIRST, OTHER, Scratch, required};
 use sha2::{Digest, Sha256};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Cursor, Read};
@@ -477,13 +478,15 @@ fn incomplete_cancelled_and_oversize_snapshots_do_not_leave_jobs()
 fn missing_or_corrupt_snapshot_is_not_sent_to_the_store() -> Result<(), Box<dyn std::error::Error>>
 {
     let scratch = Scratch::create()?;
-    let mut queue = Queue::open(&scratch.path().join("upload.db"))?;
+    let db = scratch.path().join("upload.db");
+    let mut queue = Queue::open(&db)?;
     let root = scratch.path().join("snapshots");
     let policy = SnapshotPolicy {
         part_bytes: required(NonZeroU64::new(4))?,
         max_bytes: 8,
     };
-    queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"12345678"[..], policy, || true)?;
+    let id = queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"12345678"[..], policy, || true)?;
+    let other_id = queue.enqueue(OTHER, 1)?;
     let path = required(fs::read_dir(root.join("1/2"))?.next())??.path();
     fs::remove_file(&path)?;
     let lease = required(queue.claim(1, 10)?)?;
@@ -492,17 +495,78 @@ fn missing_or_corrupt_snapshot_is_not_sent_to_the_store() -> Result<(), Box<dyn 
         queue.snapshot_upload_step(&root, &lease, &mut store, || 1),
         Err(TransferError::Source(error)) if error.kind() == io::ErrorKind::NotFound
     ));
+    drop(queue);
+    let mut queue = Queue::open(&db)?;
+    let job = queue.list_jobs(FIRST, 0)?[0];
+    assert_eq!((job.state, job.confirmed_parts), (JobState::SourceBlocked, 0));
+    let other = required(queue.claim(2, 10)?)?;
+    assert_eq!(other.job().id, other_id);
+    queue.finish(&other, 2)?;
+    // Restoring the wrong bytes or using another account cannot requeue this job.
     fs::write(&path, b"99995678")?;
     assert!(matches!(
-        queue.snapshot_upload_step(&root, &lease, &mut store, || 2),
+        queue.resume_repaired_snapshot(&root, FIRST, id),
         Err(TransferError::PartMismatch)
     ));
+    assert!(queue.resume_repaired_snapshot(&root, OTHER, id).is_err());
+    assert!(queue.claim(3, 10)?.is_none());
+    let plan = required(queue.load_upload_plan(FIRST, id)?)?;
+    assert!(queue.reconcile_upload(FIRST, id, &plan, &mut store, || 3).is_err());
     assert!(store.calls.is_empty());
-    assert_eq!(queue.list_jobs(FIRST, 0)?[0].confirmed_parts, 0);
+    assert_eq!(store.inspected, 0);
     fs::write(&path, b"12345678")?;
+    queue.resume_repaired_snapshot(&root, FIRST, id)?;
+    let repaired = required(queue.claim(4, 10)?)?;
+    assert_eq!(repaired.job().id, id);
     assert_eq!(
-        queue.snapshot_upload_step(&root, &lease, &mut store, || 3)?,
+        queue.snapshot_upload_step(&root, &repaired, &mut store, || 4)?,
         UploadStep::PartConfirmed
     );
+    Ok(())
+}
+
+#[test]
+fn dispatched_snapshot_cannot_be_replayed_or_downgraded_after_checkpoint_error()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let db = scratch.path().join("upload.db");
+    let mut queue = Queue::open(&db)?;
+    let root = scratch.path().join("snapshots");
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 4,
+    };
+    let id = queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"1234"[..], policy, || true)?;
+    let lease = required(queue.claim(10, 5)?)?;
+    let mut store = FakeStore::default();
+    let samples = Cell::new(0);
+    assert!(matches!(
+        queue.snapshot_upload_step(&root, &lease, &mut store, || {
+            samples.set(samples.get() + 1);
+            // Preflight, dispatch validation, durable arm, then remote checkpoint.
+            if samples.get() == 4 { 9 } else { 10 }
+        }),
+        Err(TransferError::Queue(QueueError::ClockRegressed))
+    ));
+    assert_eq!(store.calls, [0]);
+    assert_eq!(required(queue.get(FIRST, id)?)?.confirmed_parts, 0);
+    let path = required(fs::read_dir(root.join("1/2"))?.next())??.path();
+    fs::remove_file(path)?;
+    assert!(matches!(
+        queue.snapshot_upload_step(&root, &lease, &mut store, || 11),
+        Err(TransferError::Queue(QueueError::StaleLease))
+    ));
+    assert!(queue.resume_repaired_snapshot(&root, FIRST, id).is_err());
+    assert_eq!(store.calls, [0]);
+    drop(queue);
+    let mut queue = Queue::open(&db)?;
+    assert!(queue.claim(15, 5)?.is_none());
+    assert_eq!(required(queue.get(FIRST, id)?)?.state, JobState::NeedsReview);
+    let plan = required(queue.load_upload_plan(FIRST, id)?)?;
+    assert_eq!(
+        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 16)?,
+        RecoveryStep::PartRecovered
+    );
+    assert_eq!(required(queue.get(FIRST, id)?)?.confirmed_parts, 1);
     Ok(())
 }

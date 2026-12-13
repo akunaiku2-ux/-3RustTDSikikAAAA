@@ -29,6 +29,7 @@ pub enum JobState {
     Running,
     Done,
     NeedsReview,
+    SourceBlocked,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -106,7 +107,7 @@ impl Queue {
         let mut db = Connection::open(path)?;
         let schema = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = schema.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
-        if !(0..=7).contains(&version) {
+        if !(0..=8).contains(&version) {
             return Err(QueueError::UnsupportedSchema);
         }
         if version == 0 {
@@ -129,6 +130,9 @@ impl Queue {
         }
         if version <= 6 {
             schema.execute_batch(include_str!("queue/snapshot.sql"))?;
+        }
+        if version <= 7 {
+            schema.execute_batch(include_str!("queue/source-state.sql"))?;
         }
         schema.commit()?;
         let mode = db.query_row("PRAGMA journal_mode = WAL", [], |row| {
@@ -158,18 +162,18 @@ impl Queue {
 
     pub fn get(&self, space: Space, id: i64) -> Result<Option<Job>, QueueError> {
         let values = self.db.query_row(
-            "SELECT object, checkpoint, state FROM jobs WHERE id=?1 AND account=?2 AND space=?3",
+            "SELECT object, checkpoint, state, source_blocked FROM jobs WHERE id=?1 AND account=?2 AND space=?3",
             params![id, space.account, space.room],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)?, row.get::<_, bool>(3)?)),
         ).optional()?;
         values
-            .map(|(object, confirmed_parts, state)| {
+            .map(|(object, confirmed_parts, state, blocked)| {
                 Ok(Job {
                     id,
                     space,
                     object,
                     confirmed_parts,
-                    state: job_state(state)?,
+                    state: job_state(state, blocked)?,
                 })
             })
             .transpose()
@@ -271,7 +275,14 @@ impl Queue {
     }
 }
 
-fn job_state(state: i64) -> Result<JobState, QueueError> {
+fn job_state(state: i64, blocked: bool) -> Result<JobState, QueueError> {
+    if blocked {
+        return if state == READY {
+            Ok(JobState::SourceBlocked)
+        } else {
+            Err(QueueError::CorruptState)
+        };
+    }
     match state {
         READY => Ok(JobState::Ready),
         RUNNING => Ok(JobState::Running),
@@ -295,8 +306,8 @@ fn claim_one(
 ) -> Result<Option<Lease>, QueueError> {
     let lease = tx
         .query_row(
-            "UPDATE jobs SET state=?1, lease_until=?2, generation=generation+1
-         WHERE id=(SELECT id FROM jobs WHERE state=?3 ORDER BY id LIMIT 1)
+            "UPDATE jobs SET state=?1, lease_until=?2, generation=generation+1, store_started=0
+         WHERE id=(SELECT id FROM jobs WHERE state=?3 AND source_blocked=0 ORDER BY id LIMIT 1)
          AND NOT EXISTS (SELECT 1 FROM jobs WHERE state IN (?1, ?4))
          RETURNING id, account, space, object, checkpoint, generation,
                    upload_plan IS NOT NULL, snapshot_key",
