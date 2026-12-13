@@ -1,0 +1,15 @@
+"""Surface only Gradle's exception summary via check annotations."""
+import re
+import sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text(errors="replace")
+section = text.partition("* What went wrong:")[2].partition("\n* ")[0]
+for line in [line.strip() for line in section.splitlines() if line.strip()][:5]:
+    line = re.sub(r"\x1b\[[0-9;]*m", "", line)
+    line = re.sub(r"(?:https?://|/)[^\s\])'\"]+", "[location]", line)
+    line = re.sub(r"[A-Za-z0-9_+=-]{24,}", "[redacted]", line)
+    if re.search(r"token|password|secret|credential|authorization", line, re.I):
+        continue
+    line = re.sub(r"[^-a-zA-Z0-9 _.,:;()\[\]'=+<>]", "?", line)
+    print(f"::error title=Gradle summary::{line[:240]}")

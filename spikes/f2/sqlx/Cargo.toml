@@ -1,0 +1,15 @@
+[package]
+name = "probe-sqlx"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[profile.release]
+strip = "symbols"
+
+[dependencies]
+sqlx = { version = "=0.9.1", default-features = false, features = ["sqlite-bundled", "runtime-tokio"] }
+tokio = { version = "=1.54.1", features = ["rt", "macros"] }

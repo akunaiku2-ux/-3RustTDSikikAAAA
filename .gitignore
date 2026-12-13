@@ -1,0 +1,14 @@
+/target/
+/android/.gradle/
+/android/.kotlin/
+/android/local.properties
+**/build/
+*.apk
+*.aab
+*.so
+*.jks
+*.keystore
+*.log
+/spikes/f2/*/target/
+/spikes/net-ffi/*/target/
+/spikes/offline-policy/*/target/

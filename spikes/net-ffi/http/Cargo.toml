@@ -1,0 +1,23 @@
+[package]
+name = "probe-http"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[profile.release]
+strip = "symbols"
+
+[features]
+axum-server = ["dep:axum"]
+hyper-server = ["dep:hyper", "dep:hyper-util", "dep:http-body-util"]
+multi = ["tokio/rt-multi-thread"]
+
+[dependencies]
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"], optional = true }
+hyper = { version = "=1.13.1", default-features = false, features = ["http1", "server"], optional = true }
+hyper-util = { version = "=0.1.22", default-features = false, features = ["tokio"], optional = true }
+http-body-util = { version = "=0.1.5", optional = true }
+tokio = { version = "=1.54.1", features = ["rt", "macros", "time", "io-util", "net", "sync"] }
