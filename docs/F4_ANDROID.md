@@ -44,4 +44,13 @@ Pemeriksaan membaca stream sebenarnya (bukan klaim ukuran provider) pada `Dispat
 2. Pada ponsel arm64 API 26+, pasang dan buka dengan jaringan nonaktif. Verifikasi status **Penyimpanan lokal siap** dan **Antrean offline: belum ada pekerjaan** pada instalasi baru; putar layar/keluar-masuk, dan buka kembali. Status gagal harus tetap di layar tanpa meminta login.
 3. Catat SHA build, API/ABI perangkat, status layar pertama dan hasil reopen. Jangan sertakan isi database, data pengguna atau kredensial. Login/upload nyata belum menjadi bagian dari APK ini.
 
+Untuk mengulang instalasi dan startup secara otomatis pada **perangkat uji bersih** (Linux/ADB, Android SDK Build Tools 37.0.0, layar sudah terbuka, UI Indonesia atau Inggris), aktifkan mode pesawat dan matikan Wi-Fi sebelum menjalankan:
+
+```sh
+bash ci/android-arm64-device-smoke.sh "$ADB_SERIAL" ./app-debug.apk "$APK_SHA256"
+```
+
+Gunakan serial dari `adb devices` dan SHA-256 dari langkah **Verify arm64** pada run CI yang menghasilkan APK. Jangan memasukkan serial perangkat ke laporan publik. Verifier memeriksa signature, ABI paket, nama paket, status debug dan tidak adanya izin Internet. Ia menolak perangkat yang sudah mengenal paket, perangkat non-ARM64, atau jaringan default aktif. Verifier memasang satu APK dan memeriksa startup serta buka ulang setelah `force-stop`; tidak mengubah pengaturan, menghapus data, atau menyimpan dump UI. Instalasi uji tetap terpasang. Catat secara terpisah apakah perangkat fisik atau emulator ARM64; helper tidak menentukan jenis perangkat. Uji rotasi tetap manual pada perangkat ARM64.
+
+
 **[BELUM DIVERIFIKASI DI PERANGKAT]**. Tidak ada aset GitHub Release atau klaim MVP.
