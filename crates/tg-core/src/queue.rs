@@ -3,6 +3,7 @@ mod recovery;
 mod snapshot;
 mod status;
 mod upload;
+mod worker;
 
 pub use index::{FolderEntry, SearchHit};
 pub use recovery::RecoveryStep;
@@ -11,6 +12,8 @@ pub use snapshot::SnapshotPolicy;
 use std::path::Path;
 use std::sync::Arc;
 pub use upload::UploadStep;
+pub use worker::{SnapshotIdle, SnapshotTick};
+use worker::{ClaimMode, Dispatch};
 
 const READY: i64 = 0;
 const RUNNING: i64 = 1;
@@ -180,6 +183,18 @@ impl Queue {
     }
 
     pub fn claim(&mut self, now: i64, lease_seconds: i64) -> Result<Option<Lease>, QueueError> {
+        match self.claim_at(now, lease_seconds, ClaimMode::Any)? {
+            Dispatch::Claimed(lease) => Ok(Some(lease)),
+            Dispatch::Idle(_) => Ok(None),
+        }
+    }
+
+    fn claim_at(
+        &mut self,
+        now: i64,
+        lease_seconds: i64,
+        mode: ClaimMode,
+    ) -> Result<Dispatch, QueueError> {
         let lease_until = deadline(now, lease_seconds)?;
         let owner = Arc::clone(&self.owner);
         let (tx, cooldown) = self.at_time(now)?;
@@ -187,13 +202,15 @@ impl Queue {
             "UPDATE jobs SET state=?1, lease_until=NULL WHERE state=?2 AND lease_until<=?3",
             params![REVIEW, RUNNING, now],
         )?;
-        let lease = if now < cooldown || cooldown == i64::MAX {
-            None
+        let dispatch = if now < cooldown || cooldown == i64::MAX {
+            Dispatch::Idle(SnapshotIdle::CoolingDown { until: cooldown })
+        } else if let Some(lease) = claim_one(&tx, lease_until, owner, mode)? {
+            Dispatch::Claimed(lease)
         } else {
-            claim_one(&tx, lease_until, owner)?
+            Dispatch::Idle(worker::idle_reason(&tx)?)
         };
         tx.commit()?;
-        Ok(lease)
+        Ok(dispatch)
     }
 
     /// Record exactly one more confirmed part; the active lease is checked atomically.
@@ -303,15 +320,17 @@ fn claim_one(
     tx: &Transaction<'_>,
     lease_until: i64,
     owner: Arc<()>,
+    mode: ClaimMode,
 ) -> Result<Option<Lease>, QueueError> {
     let lease = tx
         .query_row(
             "UPDATE jobs SET state=?1, lease_until=?2, generation=generation+1, store_started=0
          WHERE id=(SELECT id FROM jobs WHERE state=?3 AND source_blocked=0 ORDER BY id LIMIT 1)
+         AND (NOT ?5 OR snapshot_key IS NOT NULL)
          AND NOT EXISTS (SELECT 1 FROM jobs WHERE state IN (?1, ?4))
          RETURNING id, account, space, object, checkpoint, generation,
                    upload_plan IS NOT NULL, snapshot_key",
-            params![RUNNING, lease_until, READY, REVIEW],
+            params![RUNNING, lease_until, READY, REVIEW, mode == ClaimMode::SnapshotOnly],
             |row| {
                 Ok(Lease {
                     job: Job {

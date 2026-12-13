@@ -6,7 +6,8 @@ use std::fs;
 use std::io::{self, Cursor, Read};
 use std::num::NonZeroU64;
 use tg_core::{
-    JobState, Manifest, Part, PartStore, Queue, QueueError, RecoveryStep, SnapshotPolicy,
+    JobState, Manifest, Part, PartStore, Queue, QueueError, RecoveryStep, SnapshotIdle,
+    SnapshotPolicy, SnapshotTick,
     StoreError, StoreProof, TransferError, UploadPlan, UploadStep, UploadTarget, publish_verified,
 };
 
@@ -512,7 +513,10 @@ fn missing_or_corrupt_snapshot_is_not_sent_to_the_store() -> Result<(), Box<dyn 
         Err(TransferError::PartMismatch)
     ));
     assert!(queue.resume_repaired_snapshot(&root, OTHER, id).is_err());
-    assert!(queue.claim(3, 10)?.is_none());
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 3)?,
+        SnapshotTick::Idle(SnapshotIdle::NoRunnableJob)
+    ));
     let plan = required(queue.load_upload_plan(FIRST, id)?)?;
     assert!(
         queue
@@ -578,5 +582,108 @@ fn dispatched_snapshot_cannot_be_replayed_or_downgraded_after_checkpoint_error()
         RecoveryStep::PartRecovered
     );
     assert_eq!(required(queue.get(FIRST, id)?)?.confirmed_parts, 1);
+    Ok(())
+}
+
+#[test]
+fn snapshot_tick_respects_fifo_and_never_claims_an_unsupported_head()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("upload.db");
+    let root = scratch.path().join("snapshots");
+    let mut queue = Queue::open(&path)?;
+    let mut store = FakeStore::default();
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 1)?,
+        SnapshotTick::Idle(SnapshotIdle::NoRunnableJob)
+    ));
+    let head = queue.enqueue(OTHER, 1)?;
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(2))?,
+        max_bytes: 4,
+    };
+    let upload = queue.enqueue_snapshot_upload(&root, FIRST, 2, &b"abcd"[..], policy, || true)?;
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 2)?,
+        SnapshotTick::Idle(SnapshotIdle::OtherJobAtHead)
+    ));
+    assert_eq!(required(queue.get(OTHER, head)?)?.state, JobState::Ready);
+    assert_eq!(required(queue.get(FIRST, upload)?)?.state, JobState::Ready);
+    assert!(store.calls.is_empty());
+    let mut other = Queue::open(&path)?;
+    let lease = required(other.claim(3, 10)?)?;
+    assert_eq!(lease.job().id, head);
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 3)?,
+        SnapshotTick::Idle(SnapshotIdle::ActiveLease)
+    ));
+    other.finish(&lease, 3)?;
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 4)?,
+        SnapshotTick::Attempt { job, outcome: Ok(UploadStep::PartConfirmed) }
+            if job.id == upload && job.confirmed_parts == 0
+    ));
+    assert_eq!(store.calls, [0]);
+    assert!(store.published.is_none());
+    assert_eq!(required(queue.get(FIRST, upload)?)?.confirmed_parts, 1);
+    Ok(())
+}
+
+#[test]
+fn snapshot_tick_does_not_bypass_durable_cooldown_or_review()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("upload.db");
+    let root = scratch.path().join("snapshots");
+    let mut queue = Queue::open(&path)?;
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 4,
+    };
+    let first = queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"abcd"[..], policy, || true)?;
+    let second = queue.enqueue_snapshot_upload(&root, OTHER, 1, &b"wxyz"[..], policy, || true)?;
+    let mut store = FakeStore {
+        refusal: Some(StoreError::FloodWait(required(NonZeroU64::new(5))?)),
+        publication_uncertain: true,
+        ..FakeStore::default()
+    };
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 1)?,
+        SnapshotTick::Attempt { job, outcome: Ok(UploadStep::Waiting) } if job.id == first
+    ));
+    drop(queue);
+    let mut queue = Queue::open(&path)?;
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 5)?,
+        SnapshotTick::Idle(SnapshotIdle::CoolingDown { until: 6 })
+    ));
+    assert_eq!(store.calls, [0]);
+    assert_eq!(required(queue.get(OTHER, second)?)?.state, JobState::Ready);
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 6)?,
+        SnapshotTick::Attempt { job, outcome: Ok(UploadStep::PartConfirmed) } if job.id == first
+    ));
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 7)?,
+        SnapshotTick::Attempt { job, outcome: Err(TransferError::StoreUncertain) } if job.id == first
+    ));
+    drop(queue);
+    let mut queue = Queue::open(&path)?;
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 8)?,
+        SnapshotTick::Idle(SnapshotIdle::AwaitingReview)
+    ));
+    assert_eq!(store.calls, [0, 0]);
+    assert_eq!(store.inspected, 0);
+    let plan = required(queue.load_upload_plan(FIRST, first)?)?;
+    assert_eq!(
+        queue.reconcile_upload(FIRST, first, &plan, &mut store, || 9)?,
+        RecoveryStep::Published
+    );
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 10)?,
+        SnapshotTick::Attempt { job, outcome: Ok(UploadStep::PartConfirmed) } if job.id == second
+    ));
+    assert_eq!(store.calls, [0, 0, 0]);
     Ok(())
 }
