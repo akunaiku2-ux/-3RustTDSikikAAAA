@@ -9,11 +9,16 @@ work=$(mktemp -d)
 serial=emulator-5554
 pkg=app.tgcloud.drive
 emulator_pid=
+stage=apk-input
 cleanup() {
     # Do not let teardown hide the assertion that failed. Wait for the emulator to
     # stop writing the AVD before removing its build-runner-only directory.
     local result=$?
     trap - ERR EXIT
+    if (( result != 0 )); then
+        printf '::error title=Offline AVD checkpoint::%s exited with status %s\n' "$stage" "$result"
+        printf 'Offline AVD checkpoint: `%s` failed with status `%s`.\n' "$stage" "$result" >> "$GITHUB_STEP_SUMMARY"
+    fi
     if [[ -n "$emulator_pid" ]]; then
         timeout 10 adb -s "$serial" emu kill >/dev/null 2>&1 || true
         for _ in {1..10}; do
@@ -29,7 +34,6 @@ cleanup() {
     exit "$result"
 }
 trap cleanup EXIT
-stage=apk-input
 trap 'printf "::error title=Android startup smoke::Stage %s failed (line %s, exit %s)\n" "$stage" "$LINENO" "$?"' ERR
 unzip -Z1 "$apk" | awk '/^lib\// && !/\/$/' | sort > "$work/libs"
 diff -u <(printf '%s\n' lib/x86_64/libjnidispatch.so lib/x86_64/libtg_core.so) "$work/libs"
@@ -39,11 +43,13 @@ if grep -Fq 'android.permission.INTERNET' "$work/permissions"; then
     exit 1
 fi
 
-stage=emulator-setup
+stage=emulator-kvm
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 test -r /dev/kvm && test -w /dev/kvm
+stage=emulator-image
 image='system-images;android-35;google_apis;x86_64'
 timeout 240 sdkmanager --install emulator "$image"
+stage=emulator-avd
 emulator -accel-check
 export ANDROID_AVD_HOME="$work/avd"
 mkdir "$ANDROID_AVD_HOME"
@@ -166,8 +172,10 @@ test "$first" = "$restored"
 # This fixture is not a production enqueue or repair feature.
 stage=queue-overview-fixtures
 adb shell am force-stop "$pkg"
+stage=fixture-export
 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
 adb exec-out run-as "$pkg" cat databases/offline.db > "$work/empty.sqlite"
+stage=fixture-create
 python3 - "$work" <<'PY'
 import pathlib
 import shutil
@@ -190,10 +198,11 @@ for mode in ("queued", "review"):
         db.close()
 PY
 for mode in queued review; do
-    stage="queue-overview-$mode"
+    stage="fixture-import-$mode"
     adb shell am force-stop "$pkg"
     adb shell run-as "$pkg" test ! -e databases/offline.db-wal
     timeout 10 adb shell -T "run-as $pkg tee databases/offline.db" < "$work/$mode.sqlite" >/dev/null
+    stage="queue-overview-$mode"
     open_and_check "$mode"
 done
 echo '::notice title=Android startup smoke::Empty, queued, and review summaries matched private SQLite fixtures'
