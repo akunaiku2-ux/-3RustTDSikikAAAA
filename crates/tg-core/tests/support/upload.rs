@@ -313,9 +313,10 @@ fn corrupted_plan_is_rejected_without_changing_the_job() -> Result<(), Box<dyn s
     let plan = UploadPlan::scan(&b"abcdefghij"[..], required(NonZeroU64::new(4))?)?;
     let id = queue.enqueue_upload(FIRST, 1, &plan)?;
     let other = rusqlite::Connection::open(&path)?;
-    let encoded: Vec<u8> = other.query_row("SELECT plan_bytes FROM jobs WHERE id=?1", [id], |row| {
-        row.get(0)
-    })?;
+    let encoded: Vec<u8> =
+        other.query_row("SELECT plan_bytes FROM jobs WHERE id=?1", [id], |row| {
+            row.get(0)
+        })?;
     for (offset, replacement) in [(0, 2), (8, 3), (9, encoded[9] ^ 1)] {
         let mut damaged = encoded.clone();
         damaged[offset] = replacement;

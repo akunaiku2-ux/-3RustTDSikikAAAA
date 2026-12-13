@@ -19,17 +19,21 @@ impl UploadPlan {
         let Some((&VERSION, records)) = encoded.split_first() else {
             return Err(QueueError::CorruptState);
         };
-        let chunks = records.chunks_exact(RECORD_BYTES);
-        if !chunks.remainder().is_empty() || chunks.len() > MAX_PARTS {
+        let (chunks, remainder) = records.as_chunks::<RECORD_BYTES>();
+        if !remainder.is_empty() || chunks.len() > MAX_PARTS {
             return Err(QueueError::CorruptState);
         }
         let mut parts = Vec::with_capacity(chunks.len());
         let mut total = 0_u64;
         for chunk in chunks {
             let bytes = u64::from_be_bytes(
-                chunk[..8].try_into().map_err(|_| QueueError::CorruptState)?,
+                chunk[..8]
+                    .try_into()
+                    .map_err(|_| QueueError::CorruptState)?,
             );
-            let sha256 = chunk[8..].try_into().map_err(|_| QueueError::CorruptState)?;
+            let sha256 = chunk[8..]
+                .try_into()
+                .map_err(|_| QueueError::CorruptState)?;
             total = total.checked_add(bytes).ok_or(QueueError::CorruptState)?;
             parts.push(Part { bytes, sha256 });
         }
