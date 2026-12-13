@@ -27,9 +27,13 @@ impl UploadPlan {
         let mut total = 0_u64;
         for chunk in chunks {
             let bytes = u64::from_be_bytes(
-                chunk[..8].try_into().map_err(|_| QueueError::CorruptState)?,
+                chunk[..8]
+                    .try_into()
+                    .map_err(|_| QueueError::CorruptState)?,
             );
-            let sha256 = chunk[8..].try_into().map_err(|_| QueueError::CorruptState)?;
+            let sha256 = chunk[8..]
+                .try_into()
+                .map_err(|_| QueueError::CorruptState)?;
             total = total.checked_add(bytes).ok_or(QueueError::CorruptState)?;
             parts.push(Part { bytes, sha256 });
         }

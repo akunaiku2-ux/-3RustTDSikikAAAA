@@ -39,7 +39,11 @@ impl Queue {
     /// Restore a bounded upload plan without rescanning source data or contacting the store.
     /// `None` means no plan in this scope (including fingerprint-only jobs from v3–v5).
     /// This does not identify or guarantee the availability of the immutable source.
-    pub fn load_upload_plan(&self, space: Space, id: i64) -> Result<Option<UploadPlan>, QueueError> {
+    pub fn load_upload_plan(
+        &self,
+        space: Space,
+        id: i64,
+    ) -> Result<Option<UploadPlan>, QueueError> {
         if space.account <= 0 || space.room <= 0 || id <= 0 {
             return Err(QueueError::InvalidInput);
         }

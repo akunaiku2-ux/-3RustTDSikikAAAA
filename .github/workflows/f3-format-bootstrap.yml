@@ -24,5 +24,11 @@ jobs:
           fi
       - name: Verify formatted code
         run: |
-          cargo clippy --workspace --all-targets --locked -- -D warnings
+          set -euo pipefail
+          if ! cargo clippy --workspace --all-targets --locked --message-format=json -- -D warnings > "$RUNNER_TEMP/clippy.json" ; then
+            jq -r 'select(.reason == "compiler-message" and .message.level == "error") | [.message.code.code // "rust", .message.message, ([.message.spans[] | select(.is_primary) | ((.file_name | split("/") | last) + ":" + (.line_start | tostring))] | join(","))] | @tsv' "$RUNNER_TEMP/clippy.json" | head -8 | while IFS=$'\t' read -r code text span; do
+              printf '::error title=Rust %s::%s %s\n' "$code" "${text:0:180}" "$span"
+            done
+            exit 101
+          fi
           cargo test --workspace --locked
