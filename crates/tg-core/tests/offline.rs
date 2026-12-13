@@ -237,7 +237,10 @@ fn folder_listing_and_moves_are_scoped_after_reopen() -> Result<(), Box<dyn std:
     assert!(root[0].is_folder);
     assert_eq!(queue.list_children(FIRST, Some(1), 0)?[0].object, 2);
     assert!(queue.list_children(FIRST, Some(2), 3)?.is_empty());
-    assert_eq!(queue.list_children(FIRST, Some(2), 0)?[0].title, "Stok baru");
+    assert_eq!(
+        queue.list_children(FIRST, Some(2), 0)?[0].title,
+        "Stok baru"
+    );
     assert!(queue.list_children(OTHER, Some(2), 0)?.is_empty());
     assert_eq!(queue.search_titles(FIRST, "stok baru")?[0].object, 3);
     Ok(())

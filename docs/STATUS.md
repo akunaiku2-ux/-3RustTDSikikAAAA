@@ -32,3 +32,5 @@ Pelacakan: [F0 #1](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/1), 
 - [HASIL-CI] [49078005280](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49078005280): probe Keystore/localhost/trust bawaan lulus di AVD API 35; ini menutup bukti platform offline F2, bukan tes perangkat.
 
 - [HASIL-CI] F3 awal `9c7c284`: [push 49078307158](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49078307158) dan [PR 49078310403](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49078310403) **success**, Rust host dan paket Android debug arm64 16 KiB. [Draft PR #7](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/7) tetap terbuka.
+
+- [Irisan multipart dan folder F3](F3_OFFLINE.md) menambahkan preflight hash dan checkpoint progres yang diuji dengan store in-memory, serta folder SQLite yang terikat akun/ruang. Belum ada worker jaringan atau Android yang memanggilnya.
