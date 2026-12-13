@@ -10,7 +10,7 @@
 - Download memverifikasi panjang/hash setiap bagian sebelum hard-link no-clobber dalam filesystem privat yang sama. Tidak berlaku untuk SAF atau vault. Sinkronisasi metadata direktori pada power loss belum dibuktikan.
 - Indeks SQLite terikat akun/ruang, pencarian menerima istilah literal dengan limit 50, dan listing folder memakai cursor object. Folder dapat dibuat di root/parent dalam scope yang sama; parent folder belum bisa diubah, sehingga file move tidak menciptakan siklus. Tidak ada delete, sync, oplog, dan snapshot di irisan ini.
 
-- `Queue::list_jobs` membaca sampai 50 job per halaman berdasarkan akun/ruang dan cursor ID. Migrasi v5 membuat indeks untuk pasangan scope dan cursor tanpa mengubah job lama. Status adalah hasil baca persisten, bukan keputusan dispatch; halaman tidak mengubah lease, checkpoint, cooldown, atau clock. Tidak ada layar antrean Android pada tahap ini.
+- `Queue::list_jobs` membaca sampai 50 job per halaman berdasarkan akun/ruang dan cursor ID. Migrasi v5 membuat indeks untuk pasangan scope dan cursor tanpa mengubah job lama. Status adalah hasil baca persisten, bukan keputusan dispatch; halaman tidak mengubah lease, checkpoint, cooldown, atau clock. Android hanya menampilkan satu kategori antrean lokal yang disamarkan; daftar job per akun belum ditampilkan.
 
 - [Snapshot sumber privat](F3_SOURCE_SNAPSHOT_PLAN.md) menyalin stream dengan batas byte dan cancel kooperatif. V7 mematok rujukan snapshot dan manifest saat enqueue; worker langkah-tunggal dapat melanjutkan dari snapshot dengan lease yang masih valid. Tidak ada penghapusan orphan otomatis atau worker aktif di Android.
 

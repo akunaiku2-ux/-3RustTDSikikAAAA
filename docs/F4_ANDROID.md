@@ -2,7 +2,7 @@
 
 [#8](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/8), [PR #9 (digabung pemilik)](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/9), [PR #10](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/10), [PR #11](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/11).
 
-Android meminta Rust menyiapkan SQLite privat pada startup melalui binding suspend UniFFI, dijalankan melalui `Dispatchers.IO`. Hasil bertipe `READY`/`UNAVAILABLE` ditampilkan dengan string lokal. Tidak ada izin Internet, sesi Telegram, file pengguna, atau transfer dari layar ini. Scope Activity dibatalkan saat dihancurkan; operasi SQLite sinkron yang sudah berjalan dapat selesai di background, bukan dibatalkan secara pramula.
+Android meminta Rust menyiapkan SQLite privat pada startup melalui binding suspend UniFFI, dijalankan melalui `Dispatchers.IO`. Selain kesiapan SQLite, startup menampilkan satu ringkasan antrean offline dengan string lokal Indonesia/Inggris. Rust membaca kategori tersimpan melalui indeks (`EXISTS`), tanpa mengembalikan identitas akun/ruang, nama file, jumlah pekerjaan, atau ID job. Prioritas: perlu tinjauan, sumber perlu diperbaiki, terakhir tercatat aktif, menunggu, selesai, kosong. Ringkasan ini bukan daftar akun, bukan status worker langsung, tidak membaca waktu perangkat, dan tidak memajukan antrean atau cooldown. Tidak ada izin Internet, sesi Telegram, file pengguna, atau transfer dari layar ini. Bila SQLite tidak dapat dibuka, tidak ada status antrean yang ditampilkan. Scope Activity dibatalkan saat dihancurkan; operasi SQLite sinkron yang sudah berjalan dapat selesai di background, bukan dibatalkan secara pramula.
 
 `ci/build-android-debug.sh` membangun library Android arm64 dan menghasilkan binding Kotlin dari metadata ELF memakai `cargo --locked`. JNA AAR dan compiler bundle yang menyediakan runtime coroutine disiapkan lewat SHA-256 yang sama dengan probe F2. Artefak dependency tidak masuk Git. Lock UniFFI dibentuk di [49080971322](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49080971322) (`f4-Cargo-lock-bootstrap`, `16662212097`); SHA256 lock dicocokkan sebelum digunakan. Aplikasi dan R8 runtime harus diuji tersendiri di Android, bukan disimpulkan dari probe.
 
@@ -12,10 +12,12 @@ Android meminta Rust menyiapkan SQLite privat pada startup melalui binding suspe
 
 [49084951633](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49084951633), `5f23b64`, mengulang bukti tersebut dengan skema v6. Direktori fixture yang menggantikan path SQLite menghasilkan status **penyimpanan tidak dapat dibuka** tanpa crash. Setelah file asli dikembalikan, aplikasi kembali ke status siap dan menggunakan file semula. Artefak laporan `16664131302`. Pengujian hanya pada AVD sementara, bukan instalasi atau file pengguna.
 
+[49101808060](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49101808060), `3cf6621`, lulus saat mode pesawat: ringkasan kosong dan menunggu cocok dengan SQLite lokal, status tinjauan diprioritaskan ketika ada dua kategori, dan ID fixture tidak tampil. Saat penyimpanan gagal, ringkasan disembunyikan; file yang dipulihkan mengembalikan status siap. Artefak laporan `16671331460`. Data antrean nonkosong berasal dari fixture privat pada emulator sementara, bukan dari transfer di Android. Percobaan [49101135955](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49101135955) gagal dengan exit 20 tanpa checkpoint yang tersedia; percobaan berikutnya menambah diagnostik shell tanpa mengubah asersi.
+
 ## Uji instalasi ARM64
 
 1. Unduh `app-debug.apk` dari artefak CI arm64 pada revisi yang tercatat. Debug, **TIDAK UNTUK PEMBARUAN**. Jangan gunakan untuk menggantikan instalasi dengan kunci berbeda atau menghapus data tanpa persetujuan.
-2. Pada ponsel arm64 API 26+, pasang dan buka dengan jaringan nonaktif. Verifikasi status **Penyimpanan lokal siap**, putar layar/keluar-masuk, dan buka kembali. Status gagal harus tetap di layar tanpa meminta login.
+2. Pada ponsel arm64 API 26+, pasang dan buka dengan jaringan nonaktif. Verifikasi status **Penyimpanan lokal siap** dan **Antrean offline: belum ada pekerjaan** pada instalasi baru; putar layar/keluar-masuk, dan buka kembali. Status gagal harus tetap di layar tanpa meminta login.
 3. Catat SHA build, API/ABI perangkat, status layar pertama dan hasil reopen. Jangan sertakan isi database, data pengguna atau kredensial. Login/upload nyata belum menjadi bagian dari APK ini.
 
 **[BELUM DIVERIFIKASI DI PERANGKAT]**. Tidak ada aset GitHub Release atau klaim MVP.
