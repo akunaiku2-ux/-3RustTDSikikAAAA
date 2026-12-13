@@ -5,7 +5,7 @@ use std::path::Path;
 
 /// Reserved headroom below the provisional 2 GB remote object ceiling.
 pub const DEFAULT_PART_BYTES: u64 = 1_900_000_000;
-const BUFFER_BYTES: usize = 64 * 1024;
+pub(crate) const BUFFER_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Part {
@@ -68,6 +68,10 @@ impl Manifest {
             return Err(DownloadError::InvalidManifest);
         }
         Ok(Self { parts, bytes })
+    }
+
+    pub fn parts(&self) -> &[Part] {
+        &self.parts
     }
 
     pub fn bytes(&self) -> u64 {

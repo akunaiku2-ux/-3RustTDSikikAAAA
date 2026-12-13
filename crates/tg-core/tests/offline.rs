@@ -189,3 +189,6 @@ fn fts_tracks_rename_and_scope_after_reopen() -> Result<(), Box<dyn std::error::
     assert_eq!(queue.search_titles(OTHER, "laporan")?[0].object, 2);
     Ok(())
 }
+
+#[path = "support/upload.rs"]
+mod upload;

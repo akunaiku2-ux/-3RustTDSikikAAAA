@@ -3,6 +3,8 @@
 
 mod manifest;
 mod queue;
+mod transfer;
 
 pub use manifest::{DEFAULT_PART_BYTES, DownloadError, Manifest, Part, publish_verified};
-pub use queue::{Job, JobState, Lease, Queue, QueueError, SearchHit, Space};
+pub use queue::{Job, JobState, Lease, Queue, QueueError, SearchHit, Space, UploadStep};
+pub use transfer::{PartStore, StoreError, TransferError, UploadPlan, UploadTarget};

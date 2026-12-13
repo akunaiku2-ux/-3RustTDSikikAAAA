@@ -1,6 +1,8 @@
 mod index;
+mod upload;
 
 pub use index::SearchHit;
+pub use upload::UploadStep;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::path::Path;
 use std::sync::Arc;
@@ -10,7 +12,7 @@ const RUNNING: i64 = 1;
 const DONE: i64 = 2;
 const REVIEW: i64 = 3;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Space {
     pub account: i64,
     pub room: i64,
@@ -37,6 +39,7 @@ pub struct Job {
 pub struct Lease {
     job: Job,
     generation: i64,
+    upload: bool,
     owner: Arc<()>,
 }
 
@@ -97,14 +100,17 @@ impl Queue {
         let mut db = Connection::open(path)?;
         let schema = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = schema.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
-        match version {
-            0 => {
-                schema.execute_batch(include_str!("queue/schema.sql"))?;
-                schema.execute_batch(include_str!("queue/index.sql"))?;
-            }
-            1 => schema.execute_batch(include_str!("queue/index.sql"))?,
-            2 => {}
-            _ => return Err(QueueError::UnsupportedSchema),
+        if !(0..=3).contains(&version) {
+            return Err(QueueError::UnsupportedSchema);
+        }
+        if version == 0 {
+            schema.execute_batch(include_str!("queue/schema.sql"))?;
+        }
+        if version <= 1 {
+            schema.execute_batch(include_str!("queue/index.sql"))?;
+        }
+        if version <= 2 {
+            schema.execute_batch(include_str!("queue/upload.sql"))?;
         }
         schema.commit()?;
         let mode = db.query_row("PRAGMA journal_mode = WAL", [], |row| {
@@ -166,7 +172,7 @@ impl Queue {
             "UPDATE jobs SET state=?1, lease_until=NULL WHERE state=?2 AND lease_until<=?3",
             params![REVIEW, RUNNING, now],
         )?;
-        let lease = if now < cooldown {
+        let lease = if now < cooldown || cooldown == i64::MAX {
             None
         } else {
             claim_one(&tx, lease_until, owner)?
@@ -178,7 +184,7 @@ impl Queue {
     /// Record exactly one more confirmed part; the active lease is checked atomically.
     pub fn confirm_part(&mut self, lease: &Lease, now: i64, count: i64) -> Result<(), QueueError> {
         self.check_owner(lease)?;
-        if count <= 0 {
+        if count <= 0 || lease.upload {
             return Err(QueueError::InvalidInput);
         }
         let (tx, _) = self.at_time(now)?;
@@ -194,6 +200,9 @@ impl Queue {
 
     pub fn finish(&mut self, lease: &Lease, now: i64) -> Result<(), QueueError> {
         self.check_owner(lease)?;
+        if lease.upload {
+            return Err(QueueError::InvalidInput);
+        }
         let (tx, _) = self.at_time(now)?;
         change_lease(&tx, lease, now, DONE)?;
         tx.commit()?;
@@ -204,7 +213,10 @@ impl Queue {
     /// Slot and deadline are committed together, so another account cannot bypass the wait.
     pub fn flood_wait(&mut self, lease: &Lease, now: i64, seconds: i64) -> Result<(), QueueError> {
         self.check_owner(lease)?;
-        let until = deadline(now, seconds)?;
+        if now < 0 || seconds <= 0 {
+            return Err(QueueError::InvalidInput);
+        }
+        let until = now.saturating_add(seconds);
         let (tx, _) = self.at_time(now)?;
         // Persist the provider wait even if the lease expired during the call.
         tx.execute(
@@ -265,7 +277,7 @@ fn claim_one(
             "UPDATE jobs SET state=?1, lease_until=?2, generation=generation+1
          WHERE id=(SELECT id FROM jobs WHERE state=?3 ORDER BY id LIMIT 1)
          AND NOT EXISTS (SELECT 1 FROM jobs WHERE state IN (?1, ?4))
-         RETURNING id, account, space, object, checkpoint, generation",
+         RETURNING id, account, space, object, checkpoint, generation, upload_plan IS NOT NULL",
             params![RUNNING, lease_until, READY, REVIEW],
             |row| {
                 Ok(Lease {
@@ -280,6 +292,7 @@ fn claim_one(
                         state: JobState::Running,
                     },
                     generation: row.get(5)?,
+                    upload: row.get(6)?,
                     owner: Arc::clone(&owner),
                 })
             },
