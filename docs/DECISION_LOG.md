@@ -12,3 +12,4 @@
 - 2026-12-13 — Spike TDLib menargetkan C ABI tdjson dari sumber terpin, bukan prebuilt Linux atau wrapper yang mengunduh biner; executable Rust dan `.so` tdjson bukan perbandingan biner setara.
 - 2026-12-13 — Pilih rusqlite bundled: WAL/migrasi/rollback/FTS5 lulus pada kedua probe; [CI 49074179609](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49074179609), `66ae7412`, executable arm64 2.247.792 vs 3.129.480 byte; belum hasil ukuran APK atau perangkat.
 - 2026-12-13 — Untuk desain offline pilih adapter Grammers dengan retry dikendalikan scheduler; tdjson terlink arm64 tetapi `.so` probe 23.061.096 byte dan API berorientasi file. Bukan perbandingan ukuran APK atau izin koneksi Telegram.
+- 2026-12-13 — Default loopback desain: Axum HTTP/1 + Tokio current-thread dengan worker blocking terpisah; fixture lintas-target dua runtime lulus, biaya Axum ≈202 KB vs Hyper langsung pada probe, kapasitas perangkat belum diukur.

@@ -28,8 +28,21 @@ Buffer ukuran tersebut nyata untuk konfigurasi `.so` itu, tetapi tidak boleh dik
 
 [HASIL-CI] Job UniFFI pertama mencapai tahap bindgen lalu gagal, tanpa artefak hasil. [TERVERIFIKASI-KODE] UniFFI `39baae76c21fc47603f890d702072254592f7dd8` [membaca tabel simbol ELF](https://github.com/mozilla/uniffi-rs/blob/39baae76c21fc47603f890d702072254592f7dd8/uniffi_bindgen/src/macro_metadata/extract.rs#L38-L59); probe pertama memakai `strip = "symbols"`. Percobaan berikutnya menyimpan simbol untuk bindgen, memisahkan tahap diagnosis, dan melakukan strip setelah generasi. Kotlin yang tergenerasi belum berarti pemanggilan JNA, R8, atau pembatalan Kotlin→Rust berhasil.
 
+[HASIL-CI] [Run 49075016320](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49075016320), `eacfeb5`: empat job HTTP juga lulus cache payload 4 byte (hit/eviksi, payload lebih besar tidak disimpan) dan pembatalan lease sumber palsu di kedua runtime. Uji pembatalan adalah alur task sintetis, tidak membuktikan propagasi dari disconnect pemutar.
+
+| HTTP | Tokio satu thread | Tokio dua worker | Artefak (satu / dua) |
+|---|---:|---:|---|
+| Axum | 1.077.864 byte | 1.193.728 byte | `16660155253` / `16659806202` |
+| Hyper langsung | 875.408 byte | 1.000.728 byte | `16658998648` / `16659681815` |
+
+[HASIL-CI] Job FFI [150956902468](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49075016320/job/150956902468) **success**: bindgen `0.33.0` menghasilkan entry `suspend` dan binding JNA dari ELF arm64; artefak `f2-ffi` ID `16659289455`. `.so` stripped UniFFI **378.384 byte**, referensi JNI C minimal **3.832 byte**, keduanya ELF ≥16 KiB dan `NEEDED libdl.so,libc.so`. Ini biaya dua fixture berbeda, bukan ukuran dua aplikasi atau rekomendasi mengganti UniFFI dengan JNI. Percobaan ini belum menjalankan Kotlin/JNA.
+
+**Default desain:** Axum HTTP/1 dengan Tokio current-thread dan worker blocking terbatas secara terpisah. Ukuran probe Axum current-thread sekitar 202 KB di atas Hyper langsung, tetapi abstraksi routing/serving mengurangi lifecycle HTTP khusus yang harus dipelihara; perbandingan ini tidak mengukur kapasitas concurrency kedua server. Upgrade ke dua worker hanya dengan bukti beban perangkat; tidak ada angka RAM/latensi dari pemilihan ini.
+
 ## Kebijakan offline dan platform
 
 [HASIL-CI] Job `cooldown` [150956346464](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49074840826/job/150956346464), `c46b656`, lulus host dan link ELF arm64 16 KiB (**314.736 byte**). Fake transport mengirim 901 detik; waktu virtual mundur dan waktu sebelum batas tidak mengonsumsi respons berikutnya. Simulasi restart menyalin nilai deadline, bukan uji SQLite, tabrakan akun/channel, atau reboot Android.
 
 [DARI-DOKUMENTASI] [Android Keystore](https://developer.android.com/privacy-and-security/keystore#SecurityFeatures) memisahkan kunci non-ekspor dari material aplikasi, tetapi jaminan hardware bergantung perangkat. [Network Security Configuration](https://developer.android.com/privacy-and-security/security-config) mendokumentasikan CA platform dan cleartext per domain; Rust TLS tidak dianggap otomatis mewarisi kebijakan itu. [`DnsResolver`](https://developer.android.com/reference/android/net/DnsResolver) memiliki query async/cancel pada API yang mendukungnya; jangan jadikan syarat tanpa jalur API 26. Rencana tes perangkat: wrap/unwrap tanpa secret nyata, gagal dengan kunci invalid, CA tidak tepercaya ditolak, serta resolusi dan pembatalan saat jaringan berpindah. Belum ada eksekusi perangkat.
+
+[HASIL-CI] Job librqbit [150956346651](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49074840826/job/150956346651), `c46b656` **success**, `f2-torrent` ID `16659422963`: metadata sintetis `list_only` menerima file `0`, menolak indeks `1`, dan tidak menulis payload. DHT, listener, tracker, dan LSD dinonaktifkan. Executable arm64 **11.008.344 byte**, ELF LOAD ≥16 KiB, `NEEDED libdl.so,libm.so,libc.so`. Tidak ada transfer atau bukti kuota disk.

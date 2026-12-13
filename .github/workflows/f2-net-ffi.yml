@@ -1,9 +1,9 @@
-name: F2 loopback and bindings
+name: F2 loopback runtime
 on:
   workflow_dispatch:
   push:
     branches: ['arena/**']
-    paths: ['spikes/net-ffi/**', '.github/workflows/f2-net-ffi.yml']
+    paths: ['spikes/net-ffi/http/**', 'spikes/net-ffi/run.sh', '.github/workflows/f2-net-ffi.yml']
 
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [axum-current, axum-multi, hyper-current, hyper-multi, ffi]
+        kind: [axum-current, axum-multi, hyper-current, hyper-multi]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,8 +35,5 @@ jobs:
             spike-report.md
             spike-Cargo.lock
             elf-layout.txt
-            jni-report.md
-            jni-elf-layout.txt
-            kotlin-probe/
           if-no-files-found: error
           retention-days: 14
