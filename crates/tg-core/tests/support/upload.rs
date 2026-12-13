@@ -1023,7 +1023,10 @@ fn reference_pages_count_missing_and_nonregular_without_reading_file_bytes()
     let missing_path = required(fs::read_dir(&first_dir)?.next())??.path();
     let foreign_dir = root.join("2/2");
     fs::create_dir_all(&foreign_dir)?;
-    fs::rename(&missing_path, foreign_dir.join(required(missing_path.file_name())?))?;
+    fs::rename(
+        &missing_path,
+        foreign_dir.join(required(missing_path.file_name())?),
+    )?;
     queue.enqueue_snapshot_upload(&root, FIRST, 52, &b"efgh"[..], policy, || true)?;
     let not_regular = required(fs::read_dir(&first_dir)?.next())??.path();
     fs::remove_file(&not_regular)?;

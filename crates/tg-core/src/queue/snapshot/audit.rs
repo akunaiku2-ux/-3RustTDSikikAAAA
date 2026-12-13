@@ -148,7 +148,7 @@ impl Queue {
              ORDER BY id LIMIT ?4",
         )?;
         let rows = query.query_map(
-            params![space.account, space.room, after, REFERENCE_PAGE + 1],
+            params![space.account, space.room, after, REFERENCE_PAGE as i64 + 1],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         rows.collect::<Result<_, _>>().map_err(QueueError::from)
