@@ -27,7 +27,7 @@ while IFS= read -r lib; do
         $1 == "LOAD" { segments++; if ($NF !~ /^2\*\*[0-9]+$/ || substr($NF, 4) + 0 < 14) bad = 1 }
         END { exit (!segments || bad) }
     '
-    printf '%s: %s bytes\n' "$lib" "$(stat -c '%s' "$work/library.so")"
+    printf '::notice title=Native library size::%s: %s bytes\n' "$lib" "$(stat -c '%s' "$work/library.so")"
 done < "$work/libraries"
-printf 'APK: %s bytes\n' "$bytes"
+printf '::notice title=APK size::APK: %s bytes\n' "$bytes"
 sha256sum -- "$apk"

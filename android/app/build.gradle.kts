@@ -17,6 +17,7 @@ android {
     }
 
     sourceSets.named("debug") {
-        jniLibs.srcDir(layout.buildDirectory.dir("rust-libs"))
+        // The CI script stages this directory before Gradle starts; this SourceSet accepts a File.
+        jniLibs.srcDir(layout.buildDirectory.dir("rust-libs").get().asFile)
     }
 }
