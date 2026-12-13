@@ -207,6 +207,66 @@ for mode in queued review; do
 done
 echo '::notice title=Android startup smoke::Empty, queued, and review summaries matched private SQLite fixtures'
 
+locate_picker_node() {
+    local name=$1
+    local attempt
+    for attempt in {1..3}; do
+        if timeout 5 adb shell rm -f /data/local/tmp/tg-picker.xml &&
+            timeout 10 adb shell uiautomator dump /data/local/tmp/tg-picker.xml >/dev/null &&
+            timeout 5 adb shell cat /data/local/tmp/tg-picker.xml > "$work/picker.xml" &&
+            python3 ci/android-picker-node.py "$work/picker.xml" "$name"; then
+            return 0
+        fi
+    done
+    printf 'Fixture control not found: %s\n' "$name" >&2
+    return 1
+}
+
+tap_picker_node() {
+    local coords x y
+    coords=$(locate_picker_node "$1") || return 1
+    read -r x y <<< "$coords"
+    timeout 5 adb shell input tap "$x" "$y"
+}
+
+pick_fixture() {
+    local file=$1
+    tap_picker_node pick
+    locate_picker_node picker
+    if ! tap_picker_node "$file"; then
+        tap_picker_node roots
+        tap_picker_node downloads
+        tap_picker_node "$file"
+    fi
+}
+
+stage=file-picker-cancel
+tap_picker_node pick
+locate_picker_node picker
+adb shell input keyevent KEYCODE_BACK
+locate_picker_node cancelled >/dev/null
+
+stage=file-picker-fixtures
+printf 'offline probe fixture!!!' > "$work/tgc-probe-small.txt"
+test "$(stat -c '%s' "$work/tgc-probe-small.txt")" = 24
+truncate -s $((16 * 1024 * 1024 + 1)) "$work/tgc-probe-large.txt"
+adb shell mkdir -p /sdcard/Download
+adb push "$work/tgc-probe-small.txt" /sdcard/Download/tgc-probe-small.txt
+adb push "$work/tgc-probe-large.txt" /sdcard/Download/tgc-probe-large.txt
+before_probe=$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)
+
+stage=file-picker-readable
+pick_fixture small
+locate_picker_node readable >/dev/null
+
+stage=file-picker-too-large
+pick_fixture large
+locate_picker_node too-large >/dev/null
+
+stage=file-picker-read-only
+test "$before_probe" = "$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
+echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over-limit file, and unchanged offline DB passed'
+
 {
     echo '# F4 Android startup smoke'
     printf -- '- Run: %s/%s/actions/runs/%s\n- Commit: `%s`\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
@@ -214,5 +274,6 @@ echo '::notice title=Android startup smoke::Empty, queued, and review summaries 
     echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
     echo '- A directory blocking the database path produced an unavailable state; restoring the original file returned to ready.'
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
+    echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
     echo '- Does not verify ARM64, physical devices, API 26, R8 or Telegram.'
 } | tee android-startup-report.md >> "$GITHUB_STEP_SUMMARY"

@@ -10,4 +10,15 @@
     <string name="queue_source_blocked">Offline queue: a local source needs repair.</string>
     <string name="queue_needs_review">Offline queue: a transfer needs review.</string>
     <string name="queue_completed">Offline queue: jobs completed.</string>
+    <string name="file_probe_pick">Check a local file</string>
+    <string name="file_probe_hint">Read-only check up to 16 MiB. Nothing is saved or uploaded.</string>
+    <string name="file_probe_unavailable">No system file picker is available.</string>
+    <string name="file_probe_cancelled">No file selected.</string>
+    <string name="file_probe_unreadable">Could not read the selected file.</string>
+    <string name="file_probe_reading">Checking the selected file…</string>
+    <string name="file_probe_too_large">File exceeds the 16 MiB check limit.</string>
+    <plurals name="file_probe_readable">
+        <item quantity="one">File readable: %1$d byte. Nothing saved or uploaded.</item>
+        <item quantity="other">File readable: %1$d bytes. Nothing saved or uploaded.</item>
+    </plurals>
 </resources>

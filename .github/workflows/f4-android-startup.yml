@@ -10,6 +10,7 @@ on:
       - 'ci/stage-android-bridge.sh'
       - 'ci/gradle-diagnostic.py'
       - 'ci/android-startup-smoke.sh'
+      - 'ci/android-picker-node.py'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
