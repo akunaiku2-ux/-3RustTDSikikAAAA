@@ -157,14 +157,19 @@ summary = {
                           "Antrean offline: satu pekerjaan terakhir tercatat aktif."),
     "review": ("Offline queue: a transfer needs review.", "Antrean offline: transfer perlu ditinjau."),
 }
+retry_action = ("Retry opening storage", "Coba buka penyimpanan lagi")
 if mode == "unavailable":
-    found = any(text.startswith(unavailable) for text in texts) and not any(
+    found = any(text.startswith(unavailable) for text in texts) and any(
+        text in retry_action for text in texts
+    ) and not any(
         text.startswith(("Offline queue:", "Antrean offline:")) for text in texts
     )
 else:
     found = any(text.startswith(ready) for text in texts) and any(
         text in summary[mode] for text in texts
-    ) and not any(str(id_) in text for text in texts for id_ in range(83001, 83007))
+    ) and not any(text in retry_action for text in texts) and not any(
+        str(id_) in text for text in texts for id_ in range(83001, 83007)
+    )
 raise SystemExit(not found)
 PY
         then
@@ -205,6 +210,29 @@ if [[ "$api" == 26 ]]; then
     exit 0
 fi
 
+locate_picker_node() {
+    local name=$1
+    local rotation=${2:-any}
+    local attempt
+    for attempt in {1..3}; do
+        if timeout 5 adb shell rm -f /data/local/tmp/tg-picker.xml &&
+            timeout 10 adb shell uiautomator dump /data/local/tmp/tg-picker.xml >/dev/null &&
+            timeout 5 adb shell cat /data/local/tmp/tg-picker.xml > "$work/picker.xml" &&
+            python3 ci/android-picker-node.py "$work/picker.xml" "$name" "$pkg" "$rotation"; then
+            return 0
+        fi
+    done
+    printf 'Fixture control not found: %s\n' "$name" >&2
+    return 1
+}
+
+tap_picker_node() {
+    local coords x y
+    coords=$(locate_picker_node "$1") || return 1
+    read -r x y <<< "$coords"
+    timeout 5 adb shell input tap "$x" "$y"
+}
+
 db_identity() {
     adb shell run-as "$pkg" test -s databases/offline.db
     # Inode/device comparison verifies force-stop and relaunch reused this file.
@@ -243,13 +271,21 @@ open_and_check unavailable
 adb shell run-as "$pkg" test -d databases/offline.db
 echo '::notice title=Android startup smoke::Blocked SQLite path reached unavailable without a crash'
 
+stage=retry-while-blocked
+blocked_pid=$(timeout 5 adb shell pidof "$pkg")
+tap_picker_node retry-storage
+check_storage_ui unavailable
+adb shell run-as "$pkg" test -d databases/offline.db
+
 stage=recover-database
-adb shell am force-stop "$pkg"
 adb shell run-as "$pkg" rmdir databases/offline.db
 adb shell run-as "$pkg" mv databases/smoke-backup.db databases/offline.db
-open_and_check ready
+tap_picker_node retry-storage
+check_storage_ui ready
 restored=$(db_identity)
 test "$first" = "$restored"
+test "$blocked_pid" = "$(timeout 5 adb shell pidof "$pkg")"
+echo '::notice title=Android storage retry::Explicit retry reopened the same database without restarting the app'
 
 # Seed only the fresh emulator used by this workflow, while the app is stopped.
 # This fixture is not a production enqueue or repair feature.
@@ -308,29 +344,6 @@ for mode in queued review; do
     open_and_check "$mode"
 done
 echo '::notice title=Android startup smoke::Empty, queued, and review summaries matched private SQLite fixtures'
-
-locate_picker_node() {
-    local name=$1
-    local rotation=${2:-any}
-    local attempt
-    for attempt in {1..3}; do
-        if timeout 5 adb shell rm -f /data/local/tmp/tg-picker.xml &&
-            timeout 10 adb shell uiautomator dump /data/local/tmp/tg-picker.xml >/dev/null &&
-            timeout 5 adb shell cat /data/local/tmp/tg-picker.xml > "$work/picker.xml" &&
-            python3 ci/android-picker-node.py "$work/picker.xml" "$name" "$pkg" "$rotation"; then
-            return 0
-        fi
-    done
-    printf 'Fixture control not found: %s\n' "$name" >&2
-    return 1
-}
-
-tap_picker_node() {
-    local coords x y
-    coords=$(locate_picker_node "$1") || return 1
-    read -r x y <<< "$coords"
-    timeout 5 adb shell input tap "$x" "$y"
-}
 
 pick_fixture() {
     local file=$1
@@ -404,7 +417,7 @@ echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over
         echo '- R8 code minification and resource shrinking on the test-only variant; not a release APK.'
     fi
     echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
-    echo '- A directory blocking the database path produced an unavailable state; restoring the original file returned to ready.'
+    echo '- A blocked path remained unavailable on retry. Retrying after restoring the file returned to ready with the same database and app process.'
     echo '- Migrated synthetic v8 SQLite to v9 and reopened: the prior job, checkpoint, lease and cooldown were preserved; no dispatch guard was added.'
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
     echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'

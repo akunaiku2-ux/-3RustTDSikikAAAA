@@ -19,4 +19,5 @@
     <plurals name="file_probe_readable">
         <item quantity="other">File dapat dibaca: %1$d bita. Tidak disimpan atau diunggah.</item>
     </plurals>
+    <string name="storage_retry">Coba buka penyimpanan lagi</string>
 </resources>
