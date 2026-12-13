@@ -1,0 +1,28 @@
+name: F3 format bootstrap
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/f3-format-bootstrap.yml']
+permissions:
+  contents: read
+jobs:
+  format-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Format and encode checkable patch
+        run: |
+          set -euo pipefail
+          cargo fmt --all
+          git diff -- crates > "$RUNNER_TEMP/format.patch"
+          if [[ -s "$RUNNER_TEMP/format.patch" ]]; then
+            sha256sum "$RUNNER_TEMP/format.patch" | cut -d' ' -f1 | sed 's/^/::notice title=Rustfmt SHA256::/'
+            gzip -nc "$RUNNER_TEMP/format.patch" | base64 -w0 | fold -w1024 | awk '{printf "::notice title=Rustfmt part %03d::%s\n", NR, $0}'
+          fi
+      - name: Verify formatted code
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
