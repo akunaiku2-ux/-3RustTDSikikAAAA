@@ -151,8 +151,14 @@ impl Queue {
         id: i64,
     ) -> Result<(), TransferError> {
         let saved = self.blocked_snapshot(space, id)?;
-        let plan = self.load_upload_plan(space, id)?.ok_or(QueueError::CorruptState)?;
-        verify_source(&snapshot_path(root, space, &saved.key)?, &plan, saved.checkpoint)?;
+        let plan = self
+            .load_upload_plan(space, id)?
+            .ok_or(QueueError::CorruptState)?;
+        verify_source(
+            &snapshot_path(root, space, &saved.key)?,
+            &plan,
+            saved.checkpoint,
+        )?;
         self.requeue_snapshot(space, id, &saved, &saved.key)?;
         Ok(())
     }
@@ -171,15 +177,23 @@ impl Queue {
         keep_going: impl FnMut() -> bool,
     ) -> Result<(), TransferError> {
         let saved = self.blocked_snapshot(space, id)?;
-        let plan = self.load_upload_plan(space, id)?.ok_or(QueueError::CorruptState)?;
+        let plan = self
+            .load_upload_plan(space, id)?
+            .ok_or(QueueError::CorruptState)?;
         let manifest = plan.manifest();
         // The first part length defines the split for multipart manifests. For an
         // empty manifest any nonzero chunk size yields the same empty manifest.
-        let part_bytes = manifest.parts().first()
+        let part_bytes = manifest
+            .parts()
+            .first()
             .and_then(|part| NonZeroU64::new(part.bytes))
             .unwrap_or(NonZeroU64::MIN);
-        let policy = SnapshotPolicy { part_bytes, max_bytes: manifest.bytes() };
-        let (key, _) = self.stage_snapshot(root, space, source, policy, keep_going, Some(manifest))?;
+        let policy = SnapshotPolicy {
+            part_bytes,
+            max_bytes: manifest.bytes(),
+        };
+        let (key, _) =
+            self.stage_snapshot(root, space, source, policy, keep_going, Some(manifest))?;
         self.requeue_snapshot(space, id, &saved, &key)?;
         Ok(())
     }
@@ -190,7 +204,13 @@ impl Queue {
                 "SELECT snapshot_key, checkpoint, generation FROM jobs
                  WHERE id=?1 AND account=?2 AND space=?3 AND state=?4 AND source_blocked=1",
                 params![id, space.account, space.room, READY],
-                |row| Ok(BlockedSnapshot { key: row.get(0)?, checkpoint: row.get(1)?, generation: row.get(2)? }),
+                |row| {
+                    Ok(BlockedSnapshot {
+                        key: row.get(0)?,
+                        checkpoint: row.get(1)?,
+                        generation: row.get(2)?,
+                    })
+                },
             )
             .optional()?
             .ok_or(QueueError::StaleLease)

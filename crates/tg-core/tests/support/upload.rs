@@ -576,6 +576,10 @@ fn dispatched_snapshot_cannot_be_replayed_or_downgraded_after_checkpoint_error()
         required(queue.get(FIRST, id)?)?.state,
         JobState::NeedsReview
     );
+    assert!(matches!(
+        queue.repair_snapshot_upload(&root, FIRST, id, &b"1234"[..], || unreachable!()),
+        Err(TransferError::Queue(QueueError::StaleLease))
+    ));
     let plan = required(queue.load_upload_plan(FIRST, id)?)?;
     assert_eq!(
         queue.reconcile_upload(FIRST, id, &plan, &mut store, || 16)?,
@@ -747,13 +751,19 @@ fn snapshot_repair_requires_the_full_manifest_and_resumes_at_original_checkpoint
     let id = queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"abcdefgh"[..], policy, || true)?;
     assert!(matches!(
         queue.tick_snapshot(&root, &mut store, 10, || 1)?,
-        SnapshotTick::Attempt { outcome: Ok(UploadStep::PartConfirmed), .. }
+        SnapshotTick::Attempt {
+            outcome: Ok(UploadStep::PartConfirmed),
+            ..
+        }
     ));
     let original = required(fs::read_dir(root.join("1/2"))?.next())??.path();
     fs::write(&original, b"deadbeef")?;
     assert!(matches!(
         queue.tick_snapshot(&root, &mut store, 10, || 2)?,
-        SnapshotTick::Attempt { outcome: Err(TransferError::PartMismatch), .. }
+        SnapshotTick::Attempt {
+            outcome: Err(TransferError::PartMismatch),
+            ..
+        }
     ));
     // A matching next ordinal is not enough: the already sent prefix must match too.
     assert!(matches!(
@@ -774,7 +784,10 @@ fn snapshot_repair_requires_the_full_manifest_and_resumes_at_original_checkpoint
     ));
     assert_eq!(fs::read_dir(root.join("1/2"))?.count(), 1);
     let job = required(queue.get(FIRST, id)?)?;
-    assert_eq!((job.state, job.confirmed_parts), (JobState::SourceBlocked, 1));
+    assert_eq!(
+        (job.state, job.confirmed_parts),
+        (JobState::SourceBlocked, 1)
+    );
     queue.repair_snapshot_upload(&root, FIRST, id, &b"abcdefgh"[..], || true)?;
     assert_eq!(fs::read(&original)?, b"deadbeef");
     assert_eq!(fs::read_dir(root.join("1/2"))?.count(), 2);
@@ -787,7 +800,10 @@ fn snapshot_repair_requires_the_full_manifest_and_resumes_at_original_checkpoint
     ));
     assert!(matches!(
         queue.tick_snapshot(&root, &mut store, 10, || 4)?,
-        SnapshotTick::Attempt { outcome: Ok(UploadStep::Published), .. }
+        SnapshotTick::Attempt {
+            outcome: Ok(UploadStep::Published),
+            ..
+        }
     ));
     assert_eq!(store.calls, [0, 1]);
     Ok(())
@@ -809,7 +825,11 @@ fn stale_snapshot_repair_cannot_replace_a_different_committed_repair()
     fs::remove_file(original)?;
     let lease = required(queue.claim(1, 10)?)?;
     let mut store = FakeStore::default();
-    assert!(queue.snapshot_upload_step(&root, &lease, &mut store, || 1).is_err());
+    assert!(
+        queue
+            .snapshot_upload_step(&root, &lease, &mut store, || 1)
+            .is_err()
+    );
     let second = Queue::open(&path)?;
     let mut other_ran = false;
     let mut winner = None;
@@ -818,14 +838,25 @@ fn stale_snapshot_repair_cannot_replace_a_different_committed_repair()
         queue.repair_snapshot_upload(&root, FIRST, id, &b"abcd"[..], || {
             if !other_ran {
                 other_ran = true;
-                assert!(second.repair_snapshot_upload(&root, FIRST, id, &b"abcd"[..], || true).is_ok());
-                winner = check.query_row("SELECT snapshot_key FROM jobs WHERE id=?1", [id], |row| row.get::<_, String>(0)).ok();
+                assert!(
+                    second
+                        .repair_snapshot_upload(&root, FIRST, id, &b"abcd"[..], || true)
+                        .is_ok()
+                );
+                winner = check
+                    .query_row("SELECT snapshot_key FROM jobs WHERE id=?1", [id], |row| {
+                        row.get::<_, String>(0)
+                    })
+                    .ok();
             }
             true
         }),
         Err(TransferError::Queue(QueueError::StaleLease))
     ));
-    let saved: String = check.query_row("SELECT snapshot_key FROM jobs WHERE id=?1", [id], |row| row.get(0))?;
+    let saved: String =
+        check.query_row("SELECT snapshot_key FROM jobs WHERE id=?1", [id], |row| {
+            row.get(0)
+        })?;
     assert_eq!(saved, required(winner)?);
     assert_eq!(required(queue.get(FIRST, id)?)?.state, JobState::Ready);
     assert_eq!(fs::read(root.join("1/2").join(saved))?, b"abcd");
