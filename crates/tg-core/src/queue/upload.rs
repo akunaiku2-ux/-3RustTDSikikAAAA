@@ -1,7 +1,7 @@
 use super::{DONE, Queue, QueueError, READY, REVIEW, change_lease};
 use crate::transfer::CheckedPart;
 use crate::{Lease, PartStore, Space, StoreError, TransferError, UploadPlan, UploadTarget};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use std::io::{Read, Seek, SeekFrom};
 
 #[derive(Debug, Eq, PartialEq)]
@@ -22,12 +22,45 @@ impl Queue {
             return Err(QueueError::InvalidInput);
         }
         let id = self.db.query_row(
-            "INSERT INTO jobs (account, space, object, upload_plan) VALUES (?1, ?2, ?3, ?4)
-             RETURNING id",
-            params![space.account, space.room, object, plan.fingerprint()],
+            "INSERT INTO jobs (account, space, object, upload_plan, plan_bytes)
+             VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
+            params![
+                space.account,
+                space.room,
+                object,
+                plan.fingerprint(),
+                plan.encode()
+            ],
             |row| row.get(0),
         )?;
         Ok(id)
+    }
+
+    /// Restore a bounded upload plan without rescanning source data or contacting the store.
+    /// `None` means no plan in this scope (including fingerprint-only jobs from v3–v5).
+    /// This does not identify or guarantee the availability of the immutable source.
+    pub fn load_upload_plan(&self, space: Space, id: i64) -> Result<Option<UploadPlan>, QueueError> {
+        if space.account <= 0 || space.room <= 0 || id <= 0 {
+            return Err(QueueError::InvalidInput);
+        }
+        let saved = self
+            .db
+            .query_row(
+                "SELECT upload_plan, plan_bytes FROM jobs
+                 WHERE id=?1 AND account=?2 AND space=?3 AND plan_bytes IS NOT NULL",
+                params![id, space.account, space.room],
+                |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?)),
+            )
+            .optional()?;
+        saved
+            .map(|(digest, bytes)| {
+                let plan = UploadPlan::decode(&bytes)?;
+                if plan.fingerprint() != digest.as_slice() {
+                    return Err(QueueError::CorruptState);
+                }
+                Ok(plan)
+            })
+            .transpose()
     }
 
     /// Perform one offline store operation. The caller uses the same monotonic timebase

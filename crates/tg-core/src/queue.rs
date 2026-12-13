@@ -103,7 +103,7 @@ impl Queue {
         let mut db = Connection::open(path)?;
         let schema = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = schema.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
-        if !(0..=5).contains(&version) {
+        if !(0..=6).contains(&version) {
             return Err(QueueError::UnsupportedSchema);
         }
         if version == 0 {
@@ -120,6 +120,9 @@ impl Queue {
         }
         if version <= 4 {
             schema.execute_batch(include_str!("queue/status.sql"))?;
+        }
+        if version <= 5 {
+            schema.execute_batch(include_str!("queue/plan.sql"))?;
         }
         schema.commit()?;
         let mode = db.query_row("PRAGMA journal_mode = WAL", [], |row| {

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use std::num::NonZeroU64;
 use tg_core::{
-    JobState, Manifest, Part, PartStore, Queue, RecoveryStep, StoreError, StoreProof,
+    JobState, Manifest, Part, PartStore, Queue, QueueError, RecoveryStep, StoreError, StoreProof,
     TransferError, UploadPlan, UploadStep, UploadTarget, publish_verified,
 };
 
@@ -129,7 +129,9 @@ fn multipart_round_trip_resumes_after_reopen_and_refusal() -> Result<(), Box<dyn
     let mut queue = Queue::open(&path)?;
     assert!(queue.claim(6, 10)?.is_none());
     assert!(store.published.is_none());
-    let reopened_plan = UploadPlan::scan(payload, required(NonZeroU64::new(4))?)?;
+    assert!(queue.load_upload_plan(OTHER, id)?.is_none());
+    let reopened_plan = required(queue.load_upload_plan(FIRST, id)?)?;
+    assert_eq!(plan.manifest(), reopened_plan.manifest());
     for time in 7..=8 {
         let lease = required(queue.claim(time, 10)?)?;
         assert_eq!(
@@ -211,6 +213,8 @@ fn ambiguous_publication_is_not_retried_after_reopen() -> Result<(), Box<dyn std
         JobState::NeedsReview
     );
     assert!(queue.claim(20, 10)?.is_none());
+    let plan = required(queue.load_upload_plan(FIRST, id)?)?;
+    assert_eq!(plan.manifest().bytes(), 0);
     assert!(
         queue
             .reconcile_upload(OTHER, id, &plan, &mut store, || 20)
@@ -298,5 +302,71 @@ fn authoritative_absence_unblocks_only_the_abandoned_ordinal()
     );
     assert_eq!(lease.job().confirmed_parts, 0);
     assert!(store.calls.is_empty());
+    Ok(())
+}
+
+#[test]
+fn corrupted_plan_is_rejected_without_changing_the_job() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("upload.db");
+    let queue = Queue::open(&path)?;
+    let plan = UploadPlan::scan(&b"abcdefghij"[..], required(NonZeroU64::new(4))?)?;
+    let id = queue.enqueue_upload(FIRST, 1, &plan)?;
+    let other = rusqlite::Connection::open(&path)?;
+    let encoded: Vec<u8> = other.query_row("SELECT plan_bytes FROM jobs WHERE id=?1", [id], |row| {
+        row.get(0)
+    })?;
+    for (offset, replacement) in [(0, 2), (8, 3), (9, encoded[9] ^ 1)] {
+        let mut damaged = encoded.clone();
+        damaged[offset] = replacement;
+        other.execute(
+            "UPDATE jobs SET plan_bytes=?1 WHERE id=?2",
+            rusqlite::params![damaged, id],
+        )?;
+        assert!(matches!(
+            queue.load_upload_plan(FIRST, id),
+            Err(QueueError::CorruptState)
+        ));
+    }
+    let job = required(queue.get(FIRST, id)?)?;
+    assert_eq!((job.state, job.confirmed_parts), (JobState::Ready, 0));
+    Ok(())
+}
+
+#[test]
+fn version_five_fingerprint_only_job_is_not_given_an_invented_plan()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("upload.db");
+    let db = rusqlite::Connection::open(&path)?;
+    for migration in [
+        include_str!("../../src/queue/schema.sql"),
+        include_str!("../../src/queue/index.sql"),
+        include_str!("../../src/queue/upload.sql"),
+        include_str!("../../src/queue/folders.sql"),
+        include_str!("../../src/queue/status.sql"),
+    ] {
+        db.execute_batch(migration)?;
+    }
+    // A fixed v1 digest proves the change preserves compatibility, not just round-tripping.
+    let mut digest = Sha256::new();
+    digest.update(b"tg-cloud-upload-plan-v1\0");
+    digest.update(3_u64.to_be_bytes());
+    digest.update(Sha256::digest(b"abc"));
+    let digest: [u8; 32] = digest.finalize().into();
+    db.execute(
+        "INSERT INTO jobs (id, account, space, object, upload_plan) VALUES (1, 1, 2, 1, ?1)",
+        [&digest[..]],
+    )?;
+    drop(db);
+    let mut queue = Queue::open(&path)?;
+    assert!(queue.load_upload_plan(FIRST, 1)?.is_none());
+    let lease = required(queue.claim(1, 10)?)?;
+    let mut store = FakeStore::default();
+    let plan = UploadPlan::scan(&b"abc"[..], required(NonZeroU64::new(4))?)?;
+    assert_eq!(
+        queue.upload_step(&lease, &plan, &mut Cursor::new(b"abc"), &mut store, || 1)?,
+        UploadStep::PartConfirmed
+    );
     Ok(())
 }
