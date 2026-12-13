@@ -10,3 +10,4 @@
 *.keystore
 *.log
 /spikes/f2/*/target/
+/spikes/net-ffi/*/target/

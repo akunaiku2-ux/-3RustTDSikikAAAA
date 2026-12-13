@@ -1,0 +1,25 @@
+[package]
+name = "probe-ffi"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "probe-bindgen"
+path = "src/bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
+
+[profile.release]
+strip = "symbols"
+
+[dependencies]
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
