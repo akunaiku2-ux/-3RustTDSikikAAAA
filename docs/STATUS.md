@@ -1,11 +1,14 @@
 # Status — 2026-12-13
 
-**F0 bootstrap; gerbang belum lulus.** Pipeline Rust/Android dan pemeriksaan APK arm64 tersedia di cabang kerja. [HASIL-CI] Commit `c452b24f38c8ab186694e0e0d4f37474a7623b8e`, [run 49071997181](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49071997181): **failure**. `verify` lulus; langkah cross-build/Gradle gagal; `ci-report` terbit; APK tidak terbit. [Run PR 49072013217](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072013217) pada perubahan yang sama juga gagal di langkah Android. Unduhan log terhalang jaringan sandbox; pipeline sekarang menambahkan anotasi diagnostik aman untuk dibaca via API. Belum ada tag gerbang/rilis.
+**G-F0 lulus di CI; F1 baru dimulai.** [HASIL-CI] Commit `7c52b90f51c67cec5785cdeae04dac4fd3b7118f`, [run push 49072519081](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072519081) dan [run PR 49072522360](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072522360), keduanya **success**. Artefak: `tg-cloud-arm64-v8a-debug` dan `ci-report`. Build Rust host/lintas-target, Gradle lint/tes terkonfigurasi, ABI, ELF/ZIP 16 KiB, ukuran, dan tanda tangan debug lulus; APK skeleton belum dipasang pada perangkat. Tidak ada tag yang dipush atau aset rilis.
 
-F1 belum dimulai sebagai fase implementasi: SHA, pohon, dan file lisensi rujukan diperiksa sebagai inventaris pendahuluan F0. Catatan ada di `rea/COVERAGE.md` dan `LICENSE-NOTES.md`. Berikutnya: verifikasi GitHub Actions lalu lengkapi REA, sintesis, dan token desain awal. Integrasi Telegram tetap nonaktif (lihat `COMPLIANCE.md`).
+**Berikutnya:** lengkapi REA, sintesis dan spesifikasi desain sebelum F2. [Token awal](design/TOKENS.md) hanya mencakup observasi terpilih; bukan bukti parity. Integrasi Telegram tetap nonaktif (lihat `COMPLIANCE.md`).
 
-Pelacakan: [issue #1](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/1), [draft PR #2](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/2).
+Pelacakan: [F0 #1](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/1), [draft PR #2](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/2), [F1 #3](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/3).
 
+### Riwayat ringkas
+
+- [HASIL-CI] [Run 49071997181](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49071997181), `c452b24f38c8ab186694e0e0d4f37474a7623b8e`: **failure** di Android; host lulus, `ci-report` terbit, APK tidak terbit.
 - [HASIL-CI] `c835aee22d541fc44b5917ce5edb16cac5ece755`, [run 49072173701](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072173701): **failure**; `ci-report` ada, APK tidak ada. Anotasi menempatkan kegagalan di Gradle setelah cross-build Rust dan verifikasi distribusi Gradle; penyebab belum diketahui.
 - [HASIL-CI] SHA yang sama, [run 49072173756](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072173756): **success**, `reference-inventory` terbit. Metadata artefak dapat diakses; unduh konten ke sandbox gagal, jadi LOC CI belum disalin ke laporan.
 - [HASIL-CI] `320a7ddc902ce49c087564a7a12ae986f31af39d`, [run 49072338628](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072338628): **failure**, `ci-report` saja. AGP 9.3.3 menolak `Provider` pada `SourceSet`; konfigurasi debug berikutnya memasukkan `File` konkret untuk pustaka yang ditahapkan sebelum Gradle.

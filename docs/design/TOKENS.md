@@ -1,0 +1,12 @@
+# Observasi desain awal — F1 masih terbuka
+
+Sumber: [DrKLO/Telegram `4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7`](https://github.com/DrKLO/Telegram/tree/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7). Hanya fakta terukur; bukan jadwal adopsi kode/aset atau klaim visual perangkat.
+
+| Peran | Fakta / status | Bukti |
+|---|---|---|
+| Bilah atas tanpa inset | [DIAMATI-REFERENSI] Ponsel 56 dp potret dan 48 dp bila layar lebih lebar dari tinggi; tablet 58 dp. | [`ActionBar.java:2112–2120`](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java#L2112-L2120) |
+| Daftar ruang | [DIAMATI-REFERENSI] Basis baris dua/tiga baris teks: 70/76 dp. Pemisah dan tag dapat menambah tinggi; bukan tinggi tetap semua baris. | [`DialogCell.java:175–176`](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java#L175-L176), [1084](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java#L1084) |
+| Judul dan pratinjau daftar | [DIAMATI-REFERENSI] Ukuran paint 17/16 dalam dp pada mode dua baris; 16/15 pada konfigurasi tiga baris yang diamati. TG Cloud akan memakai sp agar skala font aksesibel; kesetaraan visual belum diuji. | [`DialogCell.java:1311–1319`](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java#L1311-L1319) |
+| Palet default rujukan | [DIAMATI-REFERENSI] Latar `#FFFFFF`, pemisah `#D9D9D9`, nama daftar `#1A1D21`, pratinjau `#75787A`. Ini nilai default di sumber, bukan hasil pengukuran perangkat. | [`ThemeColors.java:79`](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ThemeColors.java#L79), [136](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ThemeColors.java#L136), [237–242](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ThemeColors.java#L237-L242) |
+
+Belum terverifikasi: Night, aksen, kontras akhir, bobot dan leading, padding/radius/ripple, pola gerak, perbedaan mode perangkat, komponen input, sheet/drawer, dan pemutar. Tidak ada screenshot rujukan atau aset eksternal disimpan.
