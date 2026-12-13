@@ -27,11 +27,13 @@ def create(path):
         assert db.execute('PRAGMA user_version').fetchone() == (8,)
 
 
-def verify(path):
+def verify(path, version=9):
     with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (9,), 'v9 migration not observed'
+        assert db.execute('PRAGMA user_version').fetchone() == (version,), 'unexpected schema version'
         assert db.execute('PRAGMA quick_check').fetchall() == [('ok',)], 'fixture integrity failed'
-        assert db.execute(f'SELECT {columns}, guarded_claim FROM jobs').fetchall() == [job + (0,)], (
+        active_columns = columns + ', guarded_claim' if version == 9 else columns
+        expected = job + (0,) if version == 9 else job
+        assert db.execute(f'SELECT {active_columns} FROM jobs').fetchall() == [expected], (
             'migration changed the historical job or granted it a dispatch guard'
         )
         assert db.execute('SELECT cooldown_until, last_clock FROM gate').fetchall() == [(900, 7)], (
@@ -41,4 +43,8 @@ def verify(path):
 
 if __name__ == '__main__':
     command, filename = sys.argv[1:]
-    {'create': create, 'verify': verify}[command](Path(filename))
+    path = Path(filename)
+    if command == 'verify-v8':
+        verify(path, version=8)
+    else:
+        {'create': create, 'verify': verify}[command](path)

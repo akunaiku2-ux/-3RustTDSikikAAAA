@@ -446,25 +446,61 @@ assert_installed_version() {
     timeout 10 adb shell dumpsys package "$pkg" > "$work/installed-package"
     grep -Eq "^[[:space:]]*versionCode=$1([[:space:]]|$)" "$work/installed-package"
 }
-stage=offline-replace-install
+stage=offline-replace-prepare
 assert_installed_version "$base_version"
 timeout 10 adb shell am force-stop "$pkg"
 timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
 before_replace=$(db_identity)
+expected_after_replace=review
+if [[ -n "$upgrade" ]]; then
+    # Use a separate synthetic v8 input on the stopped older-version process's
+    # data path. Do not relaunch it before the package upgrade; both builds use
+    # current source and would otherwise migrate the fixture early.
+    timeout 10 adb shell -T "run-as $pkg tee databases/offline.db" < "$work/legacy-v8.sqlite" >/dev/null
+    expected_after_replace=previously-active
+fi
 before_replace_sha=$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)
+if [[ -n "$upgrade" ]]; then
+    test "$before_replace_sha" = "$(sha256sum < "$work/legacy-v8.sqlite")"
+fi
+
+stage=offline-replace-install
 test "$replace_sha" = "$(sha256sum -- "$replace_apk" | cut -d' ' -f1)"
 timeout 60 adb -s "$serial" install -r "$replace_apk"
 assert_installed_version "$replace_version"
 
+stage=offline-replace-before-launch
+test "$before_replace" = "$(db_identity)"
+timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db > "$work/after-replace-before-launch.sqlite"
+test "$before_replace_sha" = "$(sha256sum < "$work/after-replace-before-launch.sqlite")"
+if [[ -n "$upgrade" ]]; then
+    python3 ci/android-v8-fixture.py verify-v8 "$work/after-replace-before-launch.sqlite"
+fi
+
 stage=offline-replace-launch
 wait_until_offline
-open_and_check review
+open_and_check "$expected_after_replace"
 locate_picker_node hint >/dev/null
 timeout 10 adb shell am force-stop "$pkg"
 test "$before_replace" = "$(db_identity)"
 timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
-test "$before_replace_sha" = "$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
-printf '::notice title=Android replace install::Version %s to %s installed in place; private SQLite and review summary retained\n' \
+if [[ -n "$upgrade" ]]; then
+    stage=offline-upgrade-verify-v9
+    timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db > "$work/after-upgrade-v9.sqlite"
+    python3 ci/android-v8-fixture.py verify "$work/after-upgrade-v9.sqlite"
+    # A second launch must reuse the same file and must not rerun the migration.
+    open_and_check previously-active
+    timeout 10 adb shell am force-stop "$pkg"
+    test "$before_replace" = "$(db_identity)"
+    timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+    test "$(sha256sum < "$work/after-upgrade-v9.sqlite")" = \
+        "$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
+    echo '::notice title=Android upgrade migration::v8 retained before first launch; v9 preserved legacy job, checkpoint, lease and cooldown on reopen'
+else
+    test "$before_replace_sha" = "$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
+fi
+printf '::notice title=Android replace install::Version %s to %s installed in place; private SQLite retained\n' \
     "$base_version" "$replace_version"
 
 {
@@ -481,7 +517,12 @@ printf '::notice title=Android replace install::Version %s to %s installed in pl
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
     echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
     echo '- Rotation: fresh Activity UI, restored review summary, picker cancellation and repeat selection in the same process and database.'
-    printf -- '- Installed in place without uninstalling (versionCode `%s` to `%s`, replacement SHA-256 `%s`). SQLite identity, bytes and review summary retained; transient picker result reset.\n' \
+    printf -- '- Installed in place without uninstalling (versionCode `%s` to `%s`, replacement SHA-256 `%s`). SQLite identity and bytes retained before first launch; transient picker result reset.\n' \
         "$base_version" "$replace_version" "$replace_sha"
-    echo '- Only same-source CI APKs are covered; not historical APKs, schema changes during APK upgrades, ARM64, physical devices, release signing or Telegram.'
+    if [[ -n "$upgrade" ]]; then
+        echo '- After APK upgrade the synthetic v8 database migrated to v9 in place, preserving legacy job, plan, checkpoint, lease and cooldown; reopened unchanged.'
+    else
+        echo '- Same-version replacement retained the SQLite bytes and review summary after launch.'
+    fi
+    echo '- Only same-source CI APKs and synthetic SQLite are covered; not historical APKs, ARM64, physical devices, release signing or Telegram.'
 } | tee "$report" >> "$GITHUB_STEP_SUMMARY"
