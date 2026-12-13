@@ -1,0 +1,6 @@
+# Toolchain bootstrap
+
+- Rust `1.100.1`: [rilis Rust](https://github.com/rust-lang/rust/releases/tag/1.100.1); target `aarch64-linux-android`, linker NDK API 26.
+- [Runner Ubuntu 24.04](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md): JDK 17, NDK 29.0.14206865, build-tools 37.0.0 dan SDK Android 37. [Penyiapan SDK API 37](https://developer.android.com/about/versions/17/setup-sdk) dan [kompatibilitas AGP 9.3](https://developer.android.com/build/releases/agp-9-3-0-release-notes) dibaca; minor SDK yang lebih baru tidak otomatis menjadi target SDK integer baru.
+- [AGP 9.3.3](https://developer.android.com/build/releases/agp-9-3-0-release-notes#fixed-issues-agp-9.3.3) menyertakan Kotlin bawaan; F0 tidak memerlukan plugin Compose. [Gradle 9.7.1](https://github.com/gradle/gradle-distributions/releases/tag/v9.7.1) diunduh di CI dan diperiksa terhadap SHA-256 dari metadata aset GitHub. Belum ada wrapper JAR di Git.
+- GitHub Actions: [checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1), [upload-artifact v7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2). Tag dan tanggal publikasi dicocokkan melalui GitHub; workflow menggunakan SHA penuh.
