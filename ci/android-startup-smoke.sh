@@ -9,6 +9,11 @@ work=$(mktemp -d)
 serial=emulator-5554
 pkg=app.tgcloud.drive
 variant=${2:-debug}
+api=${3:-35}
+case "$api" in
+    26|35) ;;
+    *) echo 'Unsupported startup smoke API level' >&2; exit 2 ;;
+esac
 case "$variant" in
     debug) ;;
     minifiedSmoke) pkg+=.smoke ;;
@@ -53,7 +58,7 @@ stage=emulator-kvm
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 test -r /dev/kvm && test -w /dev/kvm
 stage=emulator-image
-image='system-images;android-35;google_apis;x86_64'
+image="system-images;android-$api;google_apis;x86_64"
 timeout 240 sdkmanager --install emulator "$image"
 stage=emulator-avd
 emulator -accel-check
@@ -71,15 +76,28 @@ if ! timeout 180 bash -c 'adb wait-for-device && until [[ $(adb shell getprop sy
     false
 fi
 test "$(adb shell getprop ro.product.cpu.abi)" = x86_64
-test "$(adb shell getprop ro.build.version.sdk)" = 35
+test "$(adb shell getprop ro.build.version.sdk)" = "$api"
 adb shell input keyevent KEYCODE_WAKEUP
-adb shell wm dismiss-keyguard
+if [[ "$api" == 26 ]]; then
+    adb shell input keyevent KEYCODE_MENU
+else
+    adb shell wm dismiss-keyguard
+fi
 
 stage=install-offline
-adb shell cmd connectivity airplane-mode enable
+if [[ "$api" == 26 ]]; then
+    adb shell settings put global airplane_mode_on 1
+else
+    adb shell cmd connectivity airplane-mode enable
+fi
 adb shell svc wifi disable
 adb shell svc data disable
 test "$(adb shell settings get global airplane_mode_on)" = 1
+if [[ "$api" == 26 ]]; then
+    # Setting the flag alone on Oreo does not toggle radios. Explicitly disable
+    # both transports above and wait until ConnectivityService has no default.
+    timeout 30 bash -c 'until adb shell dumpsys connectivity | grep -Eq "^[[:space:]]*Active default network: none[[:space:]]*$"; do sleep 1; done'
+fi
 if adb shell pm list packages "$pkg" | grep -Fxq "package:$pkg"; then
     echo 'Expected a fresh emulator without TG Cloud installed' >&2
     exit 1
@@ -246,43 +264,51 @@ pick_fixture() {
     fi
 }
 
-stage=file-picker-cancel
-tap_picker_node pick
-locate_picker_node picker
-adb shell input keyevent KEYCODE_BACK
-locate_picker_node cancelled >/dev/null
+# Automating DocumentsUI labels is version-specific; the API 26 slice is
+# intentionally limited to native startup, process reopen, and queue overview.
+if [[ "$api" == 35 ]]; then
+    stage=file-picker-cancel
+    tap_picker_node pick
+    locate_picker_node picker
+    adb shell input keyevent KEYCODE_BACK
+    locate_picker_node cancelled >/dev/null
 
-stage=file-picker-fixtures
-printf 'offline probe fixture!!!' > "$work/tgc-probe-small.txt"
-test "$(stat -c '%s' "$work/tgc-probe-small.txt")" = 24
-truncate -s $((16 * 1024 * 1024 + 1)) "$work/tgc-probe-large.txt"
-adb shell mkdir -p /sdcard/Download
-adb push "$work/tgc-probe-small.txt" /sdcard/Download/tgc-probe-small.txt
-adb push "$work/tgc-probe-large.txt" /sdcard/Download/tgc-probe-large.txt
-before_probe=$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)
+    stage=file-picker-fixtures
+    printf 'offline probe fixture!!!' > "$work/tgc-probe-small.txt"
+    test "$(stat -c '%s' "$work/tgc-probe-small.txt")" = 24
+    truncate -s $((16 * 1024 * 1024 + 1)) "$work/tgc-probe-large.txt"
+    adb shell mkdir -p /sdcard/Download
+    adb push "$work/tgc-probe-small.txt" /sdcard/Download/tgc-probe-small.txt
+    adb push "$work/tgc-probe-large.txt" /sdcard/Download/tgc-probe-large.txt
+    before_probe=$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)
 
-stage=file-picker-readable
-pick_fixture small
-locate_picker_node readable >/dev/null
+    stage=file-picker-readable
+    pick_fixture small
+    locate_picker_node readable >/dev/null
 
-stage=file-picker-too-large
-pick_fixture large
-locate_picker_node too-large >/dev/null
+    stage=file-picker-too-large
+    pick_fixture large
+    locate_picker_node too-large >/dev/null
 
-stage=file-picker-read-only
-test "$before_probe" = "$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
-echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over-limit file, and unchanged offline DB passed'
+    stage=file-picker-read-only
+    test "$before_probe" = "$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
+    echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over-limit file, and unchanged offline DB passed'
+fi
 
 {
     echo '# F4 Android startup smoke'
     printf -- '- Run: %s/%s/actions/runs/%s\n- Commit: `%s`\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
-    printf -- '- API 35 x86_64 emulator, airplane mode, `%s` APK (`%s`), debug signing; no Internet permission.\n' "$variant" "$pkg"
+    printf -- '- API %s x86_64 emulator, radios disabled, `%s` APK (`%s`), debug signing; no Internet permission.\n' "$api" "$variant" "$pkg"
     if [[ "$variant" == minifiedSmoke ]]; then
         echo '- R8 code minification and resource shrinking on the test-only variant; not a release APK.'
     fi
     echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
     echo '- A directory blocking the database path produced an unavailable state; restoring the original file returned to ready.'
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
-    echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
-    echo '- Does not verify ARM64, physical devices, API 26, release signing or Telegram.'
+    if [[ "$api" == 35 ]]; then
+        echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
+    else
+        echo '- Platform file picker was not exercised on API 26.'
+    fi
+    echo '- Does not verify ARM64, physical devices, release signing or Telegram.'
 } | tee android-startup-report.md >> "$GITHUB_STEP_SUMMARY"
