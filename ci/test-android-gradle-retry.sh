@@ -53,4 +53,13 @@ MODE=retry-success bash ci/run-android-gradle.sh "$work/gradle" "$work/missing/l
     --project-dir android :app:assembleDebug > "$work/log-failed.out" 2>&1 || status=$?
 test "$status" = 74
 test "$(wc -l < "$CALLS")" = 1
+cat > "$work/diagnostic.log" <<'LOG'
+* What went wrong:
+> Could not resolve all artifacts for configuration 'classpath'.
+   > Could not GET 'https://example.invalid/path?token=fixture-private'. Received status code 502 from server: Bad Gateway
+* Try:
+LOG
+python3 ci/gradle-diagnostic.py "$work/diagnostic.log" > "$work/diagnostic.out"
+grep -Fq '::error title=Gradle repository status::HTTP 502' "$work/diagnostic.out"
+! grep -Eq 'fixture-private|example[.]invalid' "$work/diagnostic.out"
 echo 'Gradle retry fixture passed'
