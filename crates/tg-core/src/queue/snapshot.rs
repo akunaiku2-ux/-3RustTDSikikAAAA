@@ -1,3 +1,6 @@
+mod audit;
+
+pub use audit::SnapshotAudit;
 use super::{Lease, Queue, QueueError, READY, RUNNING, Space, UploadStep, require_one};
 use crate::transfer::CheckedPart;
 use crate::{Manifest, PartStore, TransferError, UploadPlan};
@@ -293,17 +296,20 @@ fn verify_part(file: &mut File, part: crate::Part) -> Result<(), TransferError> 
 }
 
 fn snapshot_path(root: &Path, space: Space, key: &str) -> Result<PathBuf, QueueError> {
-    if key.len() != 32
-        || !key
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !valid_snapshot_key(key) {
         return Err(QueueError::CorruptState);
     }
     Ok(root
         .join(space.account.to_string())
         .join(space.room.to_string())
         .join(key))
+}
+
+fn valid_snapshot_key(key: &str) -> bool {
+    key.len() == 32
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn snapshot_directories<'a>(room: &'a Path, root: &'a Path) -> Result<[&'a Path; 4], QueueError> {

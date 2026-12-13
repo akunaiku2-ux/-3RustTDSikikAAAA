@@ -8,7 +8,7 @@ mod worker;
 pub use index::{FolderEntry, SearchHit};
 pub use recovery::RecoveryStep;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
-pub use snapshot::SnapshotPolicy;
+pub use snapshot::{SnapshotAudit, SnapshotPolicy};
 pub use status::QueueOverview;
 use std::path::Path;
 use std::sync::Arc;

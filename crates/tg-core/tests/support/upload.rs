@@ -877,3 +877,82 @@ fn stale_snapshot_repair_cannot_replace_a_different_committed_repair()
     assert!(store.calls.is_empty());
     Ok(())
 }
+
+#[test]
+fn snapshot_audit_is_scoped_bounded_and_read_only() -> Result<(), Box<dyn std::error::Error>> {
+    use std::num::NonZeroUsize;
+    use tg_core::SnapshotAudit;
+
+    let scratch = Scratch::create()?;
+    let db = scratch.path().join("audit.db");
+    let queue = Queue::open(&db)?;
+    let root = scratch.path().join("snapshots");
+    let budget = required(NonZeroUsize::new(8))?;
+    assert_eq!(
+        queue.audit_snapshots(&root, FIRST, budget)?,
+        SnapshotAudit::default()
+    );
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 4,
+    };
+    let id = queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"abcd"[..], policy, || true)?;
+    let before = required(queue.get(FIRST, id)?)?;
+    let first = root.join(format!("{}/{}", FIRST.account, FIRST.room));
+    let other = root.join(format!("{}/{}", OTHER.account, OTHER.room));
+    let file = required(fs::read_dir(&first)?.next())??.path();
+    let key = required(file.file_name())?;
+    let partial = file.with_extension("partial");
+    fs::write(&partial, b"in progress")?;
+    fs::create_dir(first.join("unknown"))?;
+    fs::create_dir_all(&other)?;
+    let foreign_copy = other.join(key);
+    fs::copy(&file, &foreign_copy)?;
+    assert_eq!(
+        queue.audit_snapshots(&root, FIRST, budget)?,
+        SnapshotAudit {
+            referenced: 1,
+            staging: 1,
+            unexpected: 1,
+            ..SnapshotAudit::default()
+        }
+    );
+    assert_eq!(
+        queue.audit_snapshots(&root, OTHER, NonZeroUsize::MIN)?,
+        SnapshotAudit {
+            unreferenced_at_read: 1,
+            ..SnapshotAudit::default()
+        }
+    );
+    let capped = queue.audit_snapshots(&root, FIRST, NonZeroUsize::MIN)?;
+    assert!(capped.truncated);
+    assert_eq!(capped.referenced + capped.staging + capped.unexpected, 1);
+    assert!(matches!(
+        queue.audit_snapshots(&root, FIRST, required(NonZeroUsize::new(129))?),
+        Err(TransferError::Queue(QueueError::InvalidInput))
+    ));
+    assert_eq!(required(queue.get(FIRST, id)?)?, before);
+    assert_eq!(fs::read(&file)?, b"abcd");
+    assert_eq!(fs::read(&foreign_copy)?, b"abcd");
+    assert_eq!(fs::read(&partial)?, b"in progress");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_audit_does_not_follow_scope_symlinks() -> Result<(), Box<dyn std::error::Error>> {
+    use std::num::NonZeroUsize;
+    use std::os::unix::fs::symlink;
+
+    let scratch = Scratch::create()?;
+    let queue = Queue::open(&scratch.path().join("audit.db"))?;
+    let root = scratch.path().join("snapshots");
+    let account = root.join(FIRST.account.to_string());
+    fs::create_dir_all(&account)?;
+    symlink(scratch.path(), account.join(FIRST.room.to_string()))?;
+    assert!(matches!(
+        queue.audit_snapshots(&root, FIRST, NonZeroUsize::MIN),
+        Err(TransferError::Queue(QueueError::InvalidInput))
+    ));
+    Ok(())
+}
