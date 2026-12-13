@@ -213,3 +213,32 @@ fn upgrades_v2_without_losing_jobs_and_search() -> Result<(), Box<dyn std::error
     queue.finish(&lease, 2)?;
     Ok(())
 }
+
+#[test]
+fn folder_listing_and_moves_are_scoped_after_reopen() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("folders.db");
+    let queue = Queue::open(&path)?;
+    queue.create_folder(FIRST, 1, None, "Berkas")?;
+    queue.create_folder(FIRST, 2, Some(1), "Laporan")?;
+    queue.index_title(FIRST, 3, "Stok lama")?;
+    queue.create_folder(OTHER, 4, None, "Folder akun lain")?;
+    assert!(queue.move_file(FIRST, 3, Some(4)).is_err());
+    assert!(queue.create_folder(OTHER, 5, Some(1), "Gagal").is_err());
+    assert!(queue.index_title(FIRST, 1, "Bukan folder").is_err());
+    assert!(queue.move_file(FIRST, 1, Some(2)).is_err());
+    queue.move_file(FIRST, 3, Some(2))?;
+    queue.index_title(FIRST, 3, "Stok baru")?;
+    drop(queue);
+
+    let queue = Queue::open(&path)?;
+    let root = queue.list_children(FIRST, None, 0)?;
+    assert_eq!(root.len(), 1);
+    assert!(root[0].is_folder);
+    assert_eq!(queue.list_children(FIRST, Some(1), 0)?[0].object, 2);
+    assert!(queue.list_children(FIRST, Some(2), 3)?.is_empty());
+    assert_eq!(queue.list_children(FIRST, Some(2), 0)?[0].title, "Stok baru");
+    assert!(queue.list_children(OTHER, Some(2), 0)?.is_empty());
+    assert_eq!(queue.search_titles(FIRST, "stok baru")?[0].object, 3);
+    Ok(())
+}
