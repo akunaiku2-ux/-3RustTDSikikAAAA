@@ -1,0 +1,90 @@
+use super::upload::decode_saved_plan;
+use super::{DONE, Queue, QueueError};
+use crate::{DownloadError, Space, UploadTarget, publish_verified};
+use rusqlite::{OptionalExtension, params};
+use std::io::Read;
+use std::path::Path;
+
+#[derive(Debug)]
+pub enum SavedDownloadError {
+    /// No completed upload with a saved manifest in this scope.
+    Unavailable,
+    Queue(QueueError),
+    Download(DownloadError),
+}
+
+impl std::fmt::Display for SavedDownloadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unavailable => f.write_str("no completed upload with a saved manifest"),
+            Self::Queue(error) => std::fmt::Display::fmt(error, f),
+            Self::Download(error) => std::fmt::Display::fmt(error, f),
+        }
+    }
+}
+
+impl std::error::Error for SavedDownloadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Unavailable => None,
+            Self::Queue(error) => Some(error),
+            Self::Download(error) => Some(error),
+        }
+    }
+}
+
+impl Queue {
+    /// Publish a verified local copy of a completed upload in the given scope.
+    /// The adapter receives the persisted target, never a caller-supplied object ID.
+    /// The queue does not hold a transaction or change job state during reads. This
+    /// synchronous helper is for offline adapters, not a scheduled download lane.
+    /// Use a fresh private staging path and an established destination directory
+    /// on the same filesystem; a destination is never overwritten.
+    pub fn publish_saved_download<R: Read>(
+        &self,
+        space: Space,
+        id: i64,
+        mut open_part: impl FnMut(UploadTarget, usize) -> Option<R>,
+        stage: &Path,
+        destination: &Path,
+    ) -> Result<(), SavedDownloadError> {
+        if space.account <= 0 || space.room <= 0 || id <= 0 {
+            return Err(SavedDownloadError::Queue(QueueError::InvalidInput));
+        }
+        let (object, checkpoint, plan) = self
+            .db
+            .query_row(
+                "SELECT object, checkpoint, upload_plan, plan_bytes FROM jobs
+                 WHERE id=?1 AND account=?2 AND space=?3 AND state=?4
+                 AND plan_bytes IS NOT NULL",
+                params![id, space.account, space.room, DONE],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)?,
+                        decode_saved_plan(row.get_ref(2)?, row.get_ref(3)?),
+                    ))
+                },
+            )
+            .optional()
+            .map_err(QueueError::from)
+            .map_err(SavedDownloadError::Queue)?
+            .ok_or(SavedDownloadError::Unavailable)?;
+        let plan = plan.map_err(SavedDownloadError::Queue)?;
+        if object <= 0 || usize::try_from(checkpoint).ok() != Some(plan.manifest().parts().len()) {
+            return Err(SavedDownloadError::Queue(QueueError::CorruptState));
+        }
+        let target = UploadTarget {
+            space,
+            object,
+            job_id: id,
+        };
+        publish_verified(
+            plan.manifest(),
+            |ordinal| open_part(target, ordinal),
+            stage,
+            destination,
+        )
+        .map_err(SavedDownloadError::Download)
+    }
+}

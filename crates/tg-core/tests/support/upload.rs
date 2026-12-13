@@ -6,9 +6,9 @@ use std::fs;
 use std::io::{self, Cursor, Read};
 use std::num::NonZeroU64;
 use tg_core::{
-    JobState, Manifest, Part, PartStore, Queue, QueueError, RecoveryStep, SnapshotIdle,
-    SnapshotPolicy, SnapshotTick, StoreError, StoreProof, TransferError, UploadPlan, UploadStep,
-    UploadTarget, publish_verified,
+    DownloadError, JobState, Manifest, Part, PartStore, Queue, QueueError, RecoveryStep,
+    SavedDownloadError, SnapshotIdle, SnapshotPolicy, SnapshotTick, StoreError, StoreProof,
+    TransferError, UploadPlan, UploadStep, UploadTarget, publish_verified,
 };
 
 #[derive(Default)]
@@ -417,7 +417,9 @@ fn private_snapshots_resume_without_the_original_and_keep_scopes_separate()
     let first =
         queue
             .enqueue_snapshot_upload(&root, FIRST, 1, fs::File::open(&source)?, policy, || true)?;
-    queue.enqueue_snapshot_upload(&root, OTHER, 1, fs::File::open(&source)?, policy, || true)?;
+    let second =
+        queue
+            .enqueue_snapshot_upload(&root, OTHER, 1, fs::File::open(&source)?, policy, || true)?;
     fs::remove_file(source)?;
     assert_eq!(fs::read_dir(root.join("1/2"))?.count(), 1);
     assert_eq!(fs::read_dir(root.join("2/2"))?.count(), 1);
@@ -460,6 +462,68 @@ fn private_snapshots_resume_without_the_original_and_keep_scopes_separate()
     assert_eq!(store.parts[&(target, 1)], b"4567");
     assert_eq!(store.parts[&(target, 2)], b"89");
     assert_eq!(required(queue.claim(5, 10)?)?.job().space, OTHER);
+    drop(queue);
+    let queue = Queue::open(&db)?;
+    let stage = scratch.path().join("stage");
+    let destination = scratch.path().join("download");
+    for (space, id) in [(OTHER, first), (OTHER, second)] {
+        assert!(matches!(
+            queue.publish_saved_download::<Cursor<&[u8]>>(
+                space,
+                id,
+                |_, _| unreachable!(),
+                &stage,
+                &destination,
+            ),
+            Err(SavedDownloadError::Unavailable)
+        ));
+    }
+    assert!(!stage.exists());
+    assert!(!destination.exists());
+    let open_part = |requested, ordinal| {
+        assert_eq!(requested, target);
+        store.parts.get(&(requested, ordinal)).map(Cursor::new)
+    };
+    queue.publish_saved_download(FIRST, first, open_part, &stage, &destination)?;
+    assert_eq!(fs::read(&destination)?, b"0123456789");
+    assert!(matches!(
+        queue.publish_saved_download(FIRST, first, open_part, &stage, &destination),
+        Err(SavedDownloadError::Download(DownloadError::Io(error)))
+            if error.kind() == io::ErrorKind::AlreadyExists
+    ));
+    assert_eq!(fs::read(&destination)?, b"0123456789");
+    assert!(!stage.exists());
+    let broken_destination = scratch.path().join("broken-download");
+    assert!(matches!(
+        queue.publish_saved_download(
+            FIRST,
+            first,
+            |_, _| Some(Cursor::new(b"XXXX")),
+            &stage,
+            &broken_destination,
+        ),
+        Err(SavedDownloadError::Download(DownloadError::WrongHash))
+    ));
+    assert!(!broken_destination.exists());
+    assert!(!stage.exists());
+    assert_eq!(required(queue.get(FIRST, first)?)?.state, JobState::Done);
+    let fixture = rusqlite::Connection::open(&db)?;
+    fixture.execute("UPDATE jobs SET checkpoint=2 WHERE id=?1", [first])?;
+    let forbidden_read = |_, _| -> Option<Cursor<&[u8]>> { unreachable!() };
+    assert!(matches!(
+        queue.publish_saved_download(FIRST, first, forbidden_read, &stage, &broken_destination),
+        Err(SavedDownloadError::Queue(QueueError::CorruptState))
+    ));
+    fixture.execute(
+        "UPDATE jobs SET checkpoint=3, upload_plan=zeroblob(32) WHERE id=?1",
+        [first],
+    )?;
+    assert!(matches!(
+        queue.publish_saved_download(FIRST, first, forbidden_read, &stage, &broken_destination),
+        Err(SavedDownloadError::Queue(QueueError::CorruptState))
+    ));
+    assert!(!broken_destination.exists());
+    assert!(!stage.exists());
     Ok(())
 }
 

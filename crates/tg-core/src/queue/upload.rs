@@ -1,6 +1,7 @@
 use super::{DONE, Queue, QueueError, READY, REVIEW, RUNNING, change_lease, require_one};
 use crate::transfer::CheckedPart;
 use crate::{Lease, PartStore, Space, StoreError, TransferError, UploadPlan, UploadTarget};
+use rusqlite::types::ValueRef;
 use rusqlite::{OptionalExtension, params};
 use std::io::{Read, Seek, SeekFrom};
 
@@ -47,23 +48,14 @@ impl Queue {
         if space.account <= 0 || space.room <= 0 || id <= 0 {
             return Err(QueueError::InvalidInput);
         }
-        let saved = self
-            .db
+        self.db
             .query_row(
                 "SELECT upload_plan, plan_bytes FROM jobs
                  WHERE id=?1 AND account=?2 AND space=?3 AND plan_bytes IS NOT NULL",
                 params![id, space.account, space.room],
-                |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?)),
+                |row| Ok(decode_saved_plan(row.get_ref(0)?, row.get_ref(1)?)),
             )
-            .optional()?;
-        saved
-            .map(|(digest, bytes)| {
-                let plan = UploadPlan::decode(&bytes)?;
-                if plan.fingerprint() != digest.as_slice() {
-                    return Err(QueueError::CorruptState);
-                }
-                Ok(plan)
-            })
+            .optional()?
             .transpose()
     }
 
@@ -234,4 +226,22 @@ impl Queue {
             }
         }
     }
+}
+
+/// Borrow the SQLite blobs rather than copying an unchecked payload before decode.
+pub(super) fn decode_saved_plan(
+    digest: ValueRef<'_>,
+    bytes: ValueRef<'_>,
+) -> Result<UploadPlan, QueueError> {
+    let (ValueRef::Blob(digest), ValueRef::Blob(bytes)) = (digest, bytes) else {
+        return Err(QueueError::CorruptState);
+    };
+    if digest.len() != 32 {
+        return Err(QueueError::CorruptState);
+    }
+    let plan = UploadPlan::decode(bytes)?;
+    if plan.fingerprint() != digest {
+        return Err(QueueError::CorruptState);
+    }
+    Ok(plan)
 }
