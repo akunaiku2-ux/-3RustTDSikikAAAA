@@ -309,12 +309,11 @@ fn crash_cuts_require_store_proof_without_duplicate_parts_or_publications()
         Cut::BeforePart,
         0,
     )?;
-    let plan = required(queue.load_upload_plan(FIRST, id)?)?;
     let partial = store.part(target, 0).with_extension("partial");
     fs::create_dir_all(store.target(target))?;
     fs::write(&partial, b"ab")?;
     assert_eq!(
-        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 16)?,
+        queue.reconcile_saved_upload(FIRST, id, &mut store, || 16)?,
         RecoveryStep::StillUncertain
     );
     assert!(matches!(
@@ -323,7 +322,7 @@ fn crash_cuts_require_store_proof_without_duplicate_parts_or_publications()
     ));
     fs::remove_file(partial)?;
     assert_eq!(
-        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 18)?,
+        queue.reconcile_saved_upload(FIRST, id, &mut store, || 18)?,
         RecoveryStep::RetrySafe
     );
     drop(queue);
@@ -342,18 +341,18 @@ fn crash_cuts_require_store_proof_without_duplicate_parts_or_publications()
     )?;
     assert!(
         queue
-            .reconcile_upload(OTHER, id, &plan, &mut store, || 26)
+            .reconcile_saved_upload(OTHER, id, &mut store, || 26)
             .is_err()
     );
     fs::write(store.part(target, 0), b"aXcd")?;
     assert_eq!(
-        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 26)?,
+        queue.reconcile_saved_upload(FIRST, id, &mut store, || 26)?,
         RecoveryStep::StillUncertain
     );
     assert_eq!(required(queue.get(FIRST, id)?)?.confirmed_parts, 0);
     fs::write(store.part(target, 0), b"abcd")?;
     assert_eq!(
-        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 27)?,
+        queue.reconcile_saved_upload(FIRST, id, &mut store, || 27)?,
         RecoveryStep::PartRecovered
     );
     assert!(matches!(
@@ -383,13 +382,16 @@ fn crash_cuts_require_store_proof_without_duplicate_parts_or_publications()
         2,
     )?;
     assert_eq!(required(queue.get(OTHER, other)?)?.state, JobState::Ready);
+    // The durable receipt can resolve publication even if the snapshot is gone.
+    fs::remove_dir_all(&snapshots)?;
     assert_eq!(
-        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 36)?,
+        queue.reconcile_saved_upload(FIRST, id, &mut store, || 36)?,
         RecoveryStep::Published
     );
     assert_eq!(required(queue.get(FIRST, id)?)?.state, JobState::Done);
     assert_eq!(required(queue.claim(37, LEASE_SECONDS)?)?.job().id, other);
     assert_eq!(store.writes, 1); // Only ordinal one ran in the surviving process.
+    let plan = required(queue.load_upload_plan(FIRST, id)?)?;
     let destination = root.join("downloaded");
     publish_verified(
         plan.manifest(),

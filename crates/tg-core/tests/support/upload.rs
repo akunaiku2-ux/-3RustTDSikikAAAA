@@ -321,9 +321,12 @@ fn authoritative_absence_unblocks_only_the_abandoned_ordinal()
 fn corrupted_plan_is_rejected_without_changing_the_job() -> Result<(), Box<dyn std::error::Error>> {
     let scratch = Scratch::create()?;
     let path = scratch.path().join("upload.db");
-    let queue = Queue::open(&path)?;
+    let mut queue = Queue::open(&path)?;
     let plan = UploadPlan::scan(&b"abcdefghij"[..], required(NonZeroU64::new(4))?)?;
     let id = queue.enqueue_upload(FIRST, 1, &plan)?;
+    assert!(queue.claim(1, 1)?.is_some());
+    assert!(queue.claim(2, 1)?.is_none());
+    let mut store = FakeStore::default();
     let other = rusqlite::Connection::open(&path)?;
     let encoded: Vec<u8> =
         other.query_row("SELECT plan_bytes FROM jobs WHERE id=?1", [id], |row| {
@@ -337,12 +340,13 @@ fn corrupted_plan_is_rejected_without_changing_the_job() -> Result<(), Box<dyn s
             rusqlite::params![damaged, id],
         )?;
         assert!(matches!(
-            queue.load_upload_plan(FIRST, id),
-            Err(QueueError::CorruptState)
+            queue.reconcile_saved_upload(FIRST, id, &mut store, || unreachable!()),
+            Err(TransferError::Queue(QueueError::CorruptState))
         ));
     }
     let job = required(queue.get(FIRST, id)?)?;
-    assert_eq!((job.state, job.confirmed_parts), (JobState::Ready, 0));
+    assert_eq!((job.state, job.confirmed_parts), (JobState::NeedsReview, 0));
+    assert_eq!(store.inspected, 0);
     Ok(())
 }
 
@@ -380,6 +384,19 @@ fn version_five_fingerprint_only_job_is_not_given_an_invented_plan()
     assert_eq!(
         queue.upload_step(&lease, &plan, &mut Cursor::new(b"abc"), &mut store, || 1)?,
         UploadStep::PartConfirmed
+    );
+    assert!(queue.claim(2, 1)?.is_some());
+    assert!(queue.claim(3, 1)?.is_none());
+    for space in [FIRST, OTHER] {
+        assert!(matches!(
+            queue.reconcile_saved_upload(space, 1, &mut store, || unreachable!()),
+            Err(TransferError::MissingSavedPlan)
+        ));
+    }
+    assert_eq!(store.inspected, 0);
+    assert_eq!(
+        queue.reconcile_upload(FIRST, 1, &plan, &mut store, || 4)?,
+        RecoveryStep::RetrySafe
     );
     Ok(())
 }
