@@ -26,6 +26,10 @@ Pemeriksaan membaca stream sebenarnya (bukan klaim ukuran provider) pada `Dispat
 
 [49106980414](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49106980414), `56278ae`, memverifikasi pemasangan APK debug pada **emulator API 26 x86_64**. Mode pesawat diaktifkan melalui Settings dan tidak ada jaringan default saat pengujian. Startup dan pembukaan ulang setelah `am force-stop` menampilkan penyimpanan siap dan antrean kosong. Laporan `16672883384`. Uji ini tidak memeriksa file SQLite secara langsung, tidak menggunakan fixture antrean, dan tidak menjalankan SAF atau R8 pada API 26. Pengujian API 35 tetap mencakup pemeriksaan tersebut pada varian terpisah.
 
+## ARM64 Linux host, bukan Android
+
+[49108908211](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49108908211), `861ac05`, menjalankan tes Rust workspace pada runner `ubuntu-24.04-arm` dengan target native `aarch64-unknown-linux-gnu`. Tes SQLite, restart, dan simulasi penghentian proses lulus. Pada runner yang diperiksa, `/dev/kvm` tidak ada dan emulator SDK tidak terpasang; tidak ada guest Android yang dijalankan. Ini menambah bukti eksekusi inti Rust pada ARM64 Linux, terpisah dari cross-build APK ARM64 dan dari uji Android x86_64.
+
 ## Uji instalasi ARM64
 
 1. Unduh `app-debug.apk` dari artefak CI arm64 pada revisi yang tercatat. Debug, **TIDAK UNTUK PEMBARUAN**. Jangan gunakan untuk menggantikan instalasi dengan kunci berbeda atau menghapus data tanpa persetujuan.
