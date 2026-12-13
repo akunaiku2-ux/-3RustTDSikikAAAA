@@ -176,7 +176,13 @@ impl Queue {
         require_one(tx.execute(
             "UPDATE jobs SET store_started=1 WHERE id=?1 AND generation=?2 AND state=?3
              AND lease_until>?4 AND checkpoint=?5 AND store_started=0",
-            params![lease.job.id, lease.generation, RUNNING, now, lease.job.confirmed_parts],
+            params![
+                lease.job.id,
+                lease.generation,
+                RUNNING,
+                now,
+                lease.job.confirmed_parts
+            ],
         )?)?;
         tx.commit()?;
         Ok(())

@@ -15,7 +15,13 @@ impl Queue {
              WHERE account=?1 AND space=?2 AND id>?3 ORDER BY id LIMIT 50",
         )?;
         let rows = query.query_map(params![space.account, space.room, after], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get::<_, i64>(3)?, row.get::<_, bool>(4)?))
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, bool>(4)?,
+            ))
         })?;
         rows.map(|row| {
             let (id, object, confirmed_parts, state, blocked) = row?;

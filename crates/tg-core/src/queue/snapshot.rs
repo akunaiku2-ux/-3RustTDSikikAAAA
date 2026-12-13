@@ -140,19 +140,39 @@ impl Queue {
                 "SELECT snapshot_key, checkpoint, generation FROM jobs
                  WHERE id=?1 AND account=?2 AND space=?3 AND state=?4 AND source_blocked=1",
                 params![id, space.account, space.room, READY],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?)),
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                },
             )
             .optional()
             .map_err(QueueError::from)?;
         let (key, checkpoint, generation) = saved.ok_or(QueueError::StaleLease)?;
-        let plan = self.load_upload_plan(space, id)?.ok_or(QueueError::CorruptState)?;
+        let plan = self
+            .load_upload_plan(space, id)?
+            .ok_or(QueueError::CorruptState)?;
         verify_source(&snapshot_path(root, space, &key)?, &plan, checkpoint)?;
-        require_one(self.db.execute(
-            "UPDATE jobs SET source_blocked=0, generation=generation+1
+        require_one(
+            self.db
+                .execute(
+                    "UPDATE jobs SET source_blocked=0, generation=generation+1
              WHERE id=?1 AND account=?2 AND space=?3 AND state=?4 AND source_blocked=1
              AND generation=?5 AND checkpoint=?6 AND snapshot_key=?7",
-            params![id, space.account, space.room, READY, generation, checkpoint, key],
-        ).map_err(QueueError::from)?)?;
+                    params![
+                        id,
+                        space.account,
+                        space.room,
+                        READY,
+                        generation,
+                        checkpoint,
+                        key
+                    ],
+                )
+                .map_err(QueueError::from)?,
+        )?;
         Ok(())
     }
 }

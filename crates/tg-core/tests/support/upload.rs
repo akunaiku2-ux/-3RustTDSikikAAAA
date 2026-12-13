@@ -498,7 +498,10 @@ fn missing_or_corrupt_snapshot_is_not_sent_to_the_store() -> Result<(), Box<dyn 
     drop(queue);
     let mut queue = Queue::open(&db)?;
     let job = queue.list_jobs(FIRST, 0)?[0];
-    assert_eq!((job.state, job.confirmed_parts), (JobState::SourceBlocked, 0));
+    assert_eq!(
+        (job.state, job.confirmed_parts),
+        (JobState::SourceBlocked, 0)
+    );
     let other = required(queue.claim(2, 10)?)?;
     assert_eq!(other.job().id, other_id);
     queue.finish(&other, 2)?;
@@ -511,7 +514,11 @@ fn missing_or_corrupt_snapshot_is_not_sent_to_the_store() -> Result<(), Box<dyn 
     assert!(queue.resume_repaired_snapshot(&root, OTHER, id).is_err());
     assert!(queue.claim(3, 10)?.is_none());
     let plan = required(queue.load_upload_plan(FIRST, id)?)?;
-    assert!(queue.reconcile_upload(FIRST, id, &plan, &mut store, || 3).is_err());
+    assert!(
+        queue
+            .reconcile_upload(FIRST, id, &plan, &mut store, || 3)
+            .is_err()
+    );
     assert!(store.calls.is_empty());
     assert_eq!(store.inspected, 0);
     fs::write(&path, b"12345678")?;
@@ -561,7 +568,10 @@ fn dispatched_snapshot_cannot_be_replayed_or_downgraded_after_checkpoint_error()
     drop(queue);
     let mut queue = Queue::open(&db)?;
     assert!(queue.claim(15, 5)?.is_none());
-    assert_eq!(required(queue.get(FIRST, id)?)?.state, JobState::NeedsReview);
+    assert_eq!(
+        required(queue.get(FIRST, id)?)?.state,
+        JobState::NeedsReview
+    );
     let plan = required(queue.load_upload_plan(FIRST, id)?)?;
     assert_eq!(
         queue.reconcile_upload(FIRST, id, &plan, &mut store, || 16)?,
