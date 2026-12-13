@@ -12,12 +12,23 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = 1
-        versionName = "0.1.0-bootstrap"
+        versionName = "0.1.0-offline"
         ndk.abiFilters.add("arm64-v8a")
     }
 
-    sourceSets.named("debug") {
+    buildTypes.named("release") {
+        isMinifyEnabled = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "bridge.pro")
+    }
+
+    sourceSets.named("main") {
         // The CI script stages this directory before Gradle starts; this SourceSet accepts a File.
+        java.srcDir(layout.buildDirectory.dir("rust-kotlin").get().asFile)
         jniLibs.srcDir(layout.buildDirectory.dir("rust-libs").get().asFile)
     }
+}
+
+dependencies {
+    implementation(files(layout.buildDirectory.file("rust-deps/jna.aar").get().asFile))
+    implementation(files(layout.buildDirectory.file("rust-deps/coroutines.jar").get().asFile))
 }

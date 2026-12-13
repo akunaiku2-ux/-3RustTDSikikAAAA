@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="bootstrap_notice">Khusus uji build. Tidak mengakses akun atau penyimpanan. Tidak berafiliasi dengan Telegram.</string>
+    <string name="storage_opening">Membuka penyimpanan lokal…</string>
+    <string name="storage_ready">Penyimpanan lokal siap. Koneksi Telegram nonaktif. Tidak berafiliasi dengan Telegram.</string>
+    <string name="storage_unavailable">Penyimpanan lokal tidak dapat dibuka. Tidak ada percobaan koneksi.</string>
 </resources>

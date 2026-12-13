@@ -16,6 +16,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 unzip -Z1 "$apk" | awk '/^lib\// && !/\/$/' > "$work/libraries"
 grep -Fxq 'lib/arm64-v8a/libtg_core.so' "$work/libraries"
+grep -Fxq 'lib/arm64-v8a/libjnidispatch.so' "$work/libraries"
 while IFS= read -r lib; do
     if [[ ! "$lib" =~ ^lib/arm64-v8a/[a-zA-Z0-9_.+-]+\.so$ ]]; then
         echo 'Unexpected native APK entry' >&2

@@ -1,6 +1,7 @@
 //! Offline transfer primitives. No Telegram connections or credentials.
 #![forbid(unsafe_code)]
 
+mod bridge;
 mod manifest;
 mod queue;
 mod transfer;
@@ -11,3 +12,5 @@ pub use queue::{
     UploadStep,
 };
 pub use transfer::{PartStore, StoreError, StoreProof, TransferError, UploadPlan, UploadTarget};
+
+uniffi::setup_scaffolding!();

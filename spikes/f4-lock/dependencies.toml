@@ -1,9 +1,0 @@
-uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
-
-[features]
-bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
-
-[[bin]]
-name = "tgcloud-bindgen"
-path = "src/bindgen.rs"
-required-features = ["bindgen"]

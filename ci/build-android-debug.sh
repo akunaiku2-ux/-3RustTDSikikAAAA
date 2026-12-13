@@ -17,15 +17,22 @@ test -x "$JAVA_HOME/bin/java"
 stage=rust-target
 rustup target add aarch64-linux-android
 stage=rust-build
-cargo build --locked --release --target aarch64-linux-android
+cargo build --locked --release --lib --target aarch64-linux-android
 stage=stage-native-library
 install -Dm644 target/aarch64-linux-android/release/libtg_core.so \
     android/app/build/rust-libs/arm64-v8a/libtg_core.so
+
+stage=generate-kotlin
+cargo run --locked --release -p tg-core --features bindgen --bin tgcloud-bindgen -- generate \
+    --language kotlin --no-format --metadata-no-deps --out-dir android/app/build/rust-kotlin \
+    "$PWD/target/aarch64-linux-android/release/libtg_core.so"
 
 version=9.7.1
 sha256=acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+stage=bridge-artifacts
+bash ci/stage-android-bridge.sh "$work"
 archive="$work/gradle.zip"
 stage=download-gradle
 curl --fail --silent --show-error --location --retry 2 --max-time 120 \
