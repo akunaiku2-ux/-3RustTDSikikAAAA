@@ -10,6 +10,26 @@
 
 **Keputusan DB:** pilih rusqlite bundled untuk inti dan jalankan query sinkron pada worker Rust di luar runtime utama. Pada fixture ini binernya 881.688 byte lebih kecil daripada SQLx dengan runtime. Kedua probe memilih versi bundled SQLite yang dibawa dependensi masing-masing; perbedaan ukuran tidak dapat seluruhnya diatribusikan pada wrapper. Tidak ada angka kinerja transaksi atau RAM perangkat.
 
-**Transport:** TDLib masih dibangun pada [run 49073904552](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49073904552) pada SHA `0ca8250a8295d6d4eca63bbe37ae9627879a6810`; jangan menyamakan status job Grammers yang hijau dengan kelulusan perbandingan. Dua job SQLite di run lama gagal sebelum link Android; hasil pembanding yang dipakai hanya run baru. Probe Grammers tidak menguji sesi terenkripsi, 2FA, paralelisme jaringan, migrasi DC, batas bot, atau upload/download 2 GB. Offset 64-bit hanya diuji sebagai tipe dan bentuk permintaan.
+**Keputusan transport untuk desain offline:** siapkan adapter Grammers `0.12.0`; TDLib bukan default. [HASIL-CI] Job native [150953453065](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49073904552/job/150953453065) pada `0ca8250a8295d6d4eca63bbe37ae9627879a6810` **success**, artefak `f2-tdjson` ID `16659503685`: `libtdjson.so` stripped **23.061.096 byte**, Android arm64 ELF LOAD ≥16 KiB, `NEEDED libdl.so,libz.so,liblog.so,libm.so,libc.so`. Stub C ABI dikompilasi dan dilink tetapi tidak dieksekusi. Run lama gagal di dua job SQLite yang tidak berkaitan; hasil DB diambil dari run perbaikan.
+
+Buffer ukuran tersebut nyata untuk konfigurasi `.so` itu, tetapi tidak boleh dikurangkan dari executable Grammers untuk mengestimasi APK: probe Grammers menjalankan jalur kode yang jauh lebih sempit. Kendali raw RPC dan retry eksplisit lebih selaras dengan manifest/policy aplikasi, sementara TDLib punya pengelolaan dan API file pada tingkat berbeda. Pilihan tidak mengizinkan koneksi nyata; sesi terenkripsi, 2FA, pemulihan DC, batas bot, transfer besar dan runtime Android belum diuji. Offset 64-bit hanya dibuktikan sebagai bentuk permintaan.
 
 [DARI-DOKUMENTASI] [`grammers-mtsender` 0.12.0 `ConnectionParams`](https://docs.rs/grammers-mtsender/0.12.0/grammers_mtsender/struct.ConnectionParams.html) mendukung [kebijakan `NoRetries`](https://docs.rs/grammers-mtsender/0.12.0/grammers_mtsender/struct.NoRetries.html): kandidat agar scheduler memiliki retry tunggal, belum dipakai pada transfer produk. [TERVERIFIKASI-KODE] TDLib `11e254af695060d8890024dd7faa1cc2d6685ef8`, [`td/generate/scheme/td_api.tl:10323–10410`](https://github.com/tdlib/td/blob/11e254af695060d8890024dd7faa1cc2d6685ef8/td/generate/scheme/td_api.tl#L10323-L10410) mendeklarasikan direktori DB/kunci, auth nomor/kode/2FA/bot; [12668–12685](https://github.com/tdlib/td/blob/11e254af695060d8890024dd7faa1cc2d6685ef8/td/generate/scheme/td_api.tl#L12668-L12685) mendeklarasikan rentang unduh dan upload tingkat file, bukan kontrol `SaveBigFilePart` dari aplikasi. Belum ada SDK/perangkat yang mengeksekusi API itu di proyek ini.
+
+
+## Runtime, loopback dan FFI — bukti pertama
+
+[HASIL-CI] [Run 49074758723](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49074758723), `97a3ea9`: keempat job HTTP lulus fixture Linux yang sama (`GET`, `HEAD`, rentang tertutup/terbuka/suffix, `416`, token fixture terikat file, penghentian listener) dan lintas-link Android arm64 (ELF LOAD ≥16 KiB). Ini bukan tes pemutar, benchmark beban, atau tes kapasitas cache produksi.
+
+| HTTP | Tokio satu thread | Tokio dua worker |
+|---|---:|---:|
+| Axum `0.8.9` | 1.049.016 byte | 1.171.040 byte |
+| Hyper `1.13.1` langsung | 855.224 byte | 973.968 byte |
+
+[HASIL-CI] Job UniFFI pertama mencapai tahap bindgen lalu gagal, tanpa artefak hasil. [TERVERIFIKASI-KODE] UniFFI `39baae76c21fc47603f890d702072254592f7dd8` [membaca tabel simbol ELF](https://github.com/mozilla/uniffi-rs/blob/39baae76c21fc47603f890d702072254592f7dd8/uniffi_bindgen/src/macro_metadata/extract.rs#L38-L59); probe pertama memakai `strip = "symbols"`. Percobaan berikutnya menyimpan simbol untuk bindgen, memisahkan tahap diagnosis, dan melakukan strip setelah generasi. Kotlin yang tergenerasi belum berarti pemanggilan JNA, R8, atau pembatalan Kotlin→Rust berhasil.
+
+## Kebijakan offline dan platform
+
+[HASIL-CI] Job `cooldown` [150956346464](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49074840826/job/150956346464), `c46b656`, lulus host dan link ELF arm64 16 KiB (**314.736 byte**). Fake transport mengirim 901 detik; waktu virtual mundur dan waktu sebelum batas tidak mengonsumsi respons berikutnya. Simulasi restart menyalin nilai deadline, bukan uji SQLite, tabrakan akun/channel, atau reboot Android.
+
+[DARI-DOKUMENTASI] [Android Keystore](https://developer.android.com/privacy-and-security/keystore#SecurityFeatures) memisahkan kunci non-ekspor dari material aplikasi, tetapi jaminan hardware bergantung perangkat. [Network Security Configuration](https://developer.android.com/privacy-and-security/security-config) mendokumentasikan CA platform dan cleartext per domain; Rust TLS tidak dianggap otomatis mewarisi kebijakan itu. [`DnsResolver`](https://developer.android.com/reference/android/net/DnsResolver) memiliki query async/cancel pada API yang mendukungnya; jangan jadikan syarat tanpa jalur API 26. Rencana tes perangkat: wrap/unwrap tanpa secret nyata, gagal dengan kunci invalid, CA tidak tepercaya ditolak, serta resolusi dan pembatalan saat jaringan berpindah. Belum ada eksekusi perangkat.
