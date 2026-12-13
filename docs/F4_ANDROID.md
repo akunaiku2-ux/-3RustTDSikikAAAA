@@ -38,6 +38,8 @@ Pemeriksaan membaca stream sebenarnya (bukan klaim ukuran provider) pada `Dispat
 
 Smoke API 35 memasang ulang APK debug yang sama dengan `adb install -r` pada AVD x86_64 sementara dan terisolasi. Tes memeriksa bahwa ringkasan tinjauan tetap tampil, byte dan inode SQLite tidak berubah, dan hasil pemeriksaan dokumen sementara tidak dipulihkan. Tidak ada `uninstall`, penghapusan data pengguna, atau langkah di ponsel pengguna. Ini menguji pemasangan ulang APK identik, bukan upgrade lintas versi atau lintas tanda tangan. Uji runtime ARM64 tetap ditunda sampai tersedia lingkungan uji khusus; pekerjaan offline tidak menunggu pemasangan ulang manual.
 
+Tes debug API 35 juga memiliki fixture pembaruan: CI membangun APK x86_64 dari sumber yang sama dengan `versionCode` lebih tinggi dan kunci debug runner yang sama. Tes mengonfirmasi versi terpasang berubah sebelum memeriksa kembali SQLite. Varian R8 tetap menguji pemasangan ulang APK yang sama. APK fixture tidak diunggah atau diberikan kepada pengguna; APK ARM64 tidak memakai perubahan versi fixture. Ini tidak membuktikan upgrade dari APK historis atau migrasi antar skema SQLite saat upgrade.
+
 ## ARM64 Linux host, bukan Android
 
 [49108908211](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49108908211), `861ac05`, menjalankan tes Rust workspace pada runner `ubuntu-24.04-arm` dengan target native `aarch64-unknown-linux-gnu`. Tes SQLite, restart, dan simulasi penghentian proses lulus. Pada runner yang diperiksa, `/dev/kvm` tidak ada dan emulator SDK tidak terpasang; tidak ada guest Android yang dijalankan. Ini menambah bukti eksekusi inti Rust pada ARM64 Linux, terpisah dari cross-build APK ARM64 dan dari uji Android x86_64.

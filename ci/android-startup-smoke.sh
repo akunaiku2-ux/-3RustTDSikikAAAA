@@ -9,6 +9,8 @@ pkg=app.tgcloud.drive
 variant=${2:-debug}
 api=${3:-35}
 report=${4:-android-startup-report.md}
+upgrade=${5:-}
+[[ -z "$upgrade" || ( "$api" == 35 && "$variant" == debug ) ]]
 case "$api" in
     26) port=5556 ;;
     35) port=5554 ;;
@@ -87,17 +89,40 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'printf "::error title=Android startup smoke::Stage %s failed (line %s, exit %s)\n" "$stage" "$LINENO" "$?"' ERR
-apk_sha256=$(sha256sum -- "$apk" | cut -d' ' -f1)
-unzip -Z1 "$apk" | awk '/^lib\// && !/\/$/' | sort > "$work/libs"
-diff -u <(printf '%s\n' lib/x86_64/libjnidispatch.so lib/x86_64/libtg_core.so) "$work/libs"
 aapt="$ANDROID_HOME/build-tools/37.0.0/aapt2"
-"$aapt" dump badging "$apk" > "$work/badging"
-grep -Fq "package: name='$pkg' " "$work/badging"
-grep -Fxq 'application-debuggable' "$work/badging"
-"$aapt" dump permissions "$apk" > "$work/permissions"
-if grep -Fq 'android.permission.INTERNET' "$work/permissions"; then
-    echo 'Startup smoke must use an APK without Internet permission' >&2
-    exit 1
+verify_smoke_apk() {
+    local input=$1
+    unzip -Z1 "$input" | awk '/^lib\// && !/\/$/' | sort > "$work/libs"
+    diff -u <(printf '%s\n' lib/x86_64/libjnidispatch.so lib/x86_64/libtg_core.so) "$work/libs"
+    "$aapt" dump badging "$input" > "$work/badging"
+    grep -Fq "package: name='$pkg' " "$work/badging"
+    grep -Fxq 'application-debuggable' "$work/badging"
+    "$aapt" dump permissions "$input" > "$work/permissions"
+    if grep -Fq 'android.permission.INTERNET' "$work/permissions"; then
+        echo 'Startup smoke must use an APK without Internet permission' >&2
+        return 1
+    fi
+}
+
+read_apk_version() {
+    sed -n "s/^package: name='$pkg' versionCode='\([0-9][0-9]*\)'.*/\1/p" "$work/badging"
+}
+
+verify_smoke_apk "$apk"
+apk_sha256=$(sha256sum -- "$apk" | cut -d' ' -f1)
+base_version=$(read_apk_version)
+[[ "$base_version" =~ ^[1-9][0-9]*$ ]]
+replace_apk=$apk
+replace_sha=$apk_sha256
+replace_version=$base_version
+if [[ -n "$upgrade" ]]; then
+    stage=upgrade-apk-input
+    verify_smoke_apk "$upgrade"
+    replace_version=$(read_apk_version)
+    [[ "$replace_version" =~ ^[1-9][0-9]*$ ]]
+    (( replace_version > base_version ))
+    replace_apk=$upgrade
+    replace_sha=$(sha256sum -- "$upgrade" | cut -d' ' -f1)
 fi
 
 stage=emulator-kvm
@@ -412,18 +437,24 @@ test "$before_probe" = "$(adb exec-out run-as "$pkg" cat databases/offline.db | 
 echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over-limit file, and unchanged offline DB passed'
 
 # Exercise Android's install-in-place path only on this run's disposable AVD.
-# The same signed APK is used twice, so this is not a cross-version migration.
+# Debug uses a higher versionCode fixture; R8 uses the original APK again.
 stage=offline-replace-network
 # The emulator may have finished provisioning after the initial radio settings.
 # Reassert isolation on our own AVD only, and fail closed if it cannot settle.
 isolate_modern_avd
+assert_installed_version() {
+    timeout 10 adb shell dumpsys package "$pkg" > "$work/installed-package"
+    grep -Eq "^[[:space:]]*versionCode=$1([[:space:]]|$)" "$work/installed-package"
+}
 stage=offline-replace-install
+assert_installed_version "$base_version"
 timeout 10 adb shell am force-stop "$pkg"
 timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
 before_replace=$(db_identity)
 before_replace_sha=$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)
-test "$apk_sha256" = "$(sha256sum -- "$apk" | cut -d' ' -f1)"
-timeout 60 adb -s "$serial" install -r "$apk"
+test "$replace_sha" = "$(sha256sum -- "$replace_apk" | cut -d' ' -f1)"
+timeout 60 adb -s "$serial" install -r "$replace_apk"
+assert_installed_version "$replace_version"
 
 stage=offline-replace-launch
 wait_until_offline
@@ -433,7 +464,8 @@ timeout 10 adb shell am force-stop "$pkg"
 test "$before_replace" = "$(db_identity)"
 timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
 test "$before_replace_sha" = "$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
-echo '::notice title=Android replace install::Same signed APK replaced in place; private SQLite and review summary retained'
+printf '::notice title=Android replace install::Version %s to %s installed in place; private SQLite and review summary retained\n' \
+    "$base_version" "$replace_version"
 
 {
     echo '# F4 Android startup smoke'
@@ -449,6 +481,7 @@ echo '::notice title=Android replace install::Same signed APK replaced in place;
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
     echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
     echo '- Rotation: fresh Activity UI, restored review summary, picker cancellation and repeat selection in the same process and database.'
-    echo '- Same signed APK installed in place without uninstalling: SQLite identity, bytes and review summary retained, transient picker result reset.'
-    echo '- Does not verify cross-version APK upgrades, ARM64, physical devices, release signing or Telegram.'
+    printf -- '- Installed in place without uninstalling (versionCode `%s` to `%s`, replacement SHA-256 `%s`). SQLite identity, bytes and review summary retained; transient picker result reset.\n' \
+        "$base_version" "$replace_version" "$replace_sha"
+    echo '- Only same-source CI APKs are covered; not historical APKs, schema changes during APK upgrades, ARM64, physical devices, release signing or Telegram.'
 } | tee "$report" >> "$GITHUB_STEP_SUMMARY"

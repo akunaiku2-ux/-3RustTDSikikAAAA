@@ -36,22 +36,25 @@ jobs:
         include:
           - variant: debug
             minified: '0'
-            apk: debug/app-debug.apk
+            upgrade_fixture: '1'
+            apk: android/app/build/ci-smoke/baseline.apk
           - variant: minifiedSmoke
             minified: '1'
-            apk: minifiedSmoke/app-minifiedSmoke.apk
+            upgrade_fixture: '0'
+            apk: android/app/build/outputs/apk/minifiedSmoke/app-minifiedSmoke.apk
     env:
       SMOKE_VARIANT: ${{ matrix.variant }}
-      SMOKE_APK: android/app/build/outputs/apk/${{ matrix.apk }}
+      SMOKE_APK: ${{ matrix.apk }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build emulator-only debug APK once per variant
+      - name: Build emulator-only APK and optional version bump
         id: build
         env:
           TG_ANDROID_TEST_ABI: x86_64
           TG_ANDROID_MINIFIED_SMOKE: ${{ matrix.minified }}
+          TG_ANDROID_BUILD_UPGRADE_FIXTURE: ${{ matrix.upgrade_fixture }}
         run: bash ci/build-android-debug.sh
       - name: API 26 install and process reopen
         id: api26
@@ -60,7 +63,12 @@ jobs:
       - name: API 35 offline startup, picker, rotation, and in-place install
         id: api35
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: bash ci/android-startup-smoke.sh "$SMOKE_APK" "$SMOKE_VARIANT" 35 android-startup-report-api35.md
+        run: |
+          args=("$SMOKE_APK" "$SMOKE_VARIANT" 35 android-startup-report-api35.md)
+          if [[ "$SMOKE_VARIANT" == debug ]]; then
+            args+=(android/app/build/ci-smoke/upgrade.apk)
+          fi
+          bash ci/android-startup-smoke.sh "${args[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && steps.api26.outcome == 'success' }}
         with:

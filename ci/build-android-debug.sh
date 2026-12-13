@@ -19,6 +19,11 @@ case "${TG_ANDROID_MINIFIED_SMOKE:-0}" in
     1) [[ "$abi" == x86_64 ]]; tasks=(:app:assembleMinifiedSmoke) ;;
     *) echo 'Unsupported Android smoke build mode' >&2; exit 2 ;;
 esac
+case "${TG_ANDROID_BUILD_UPGRADE_FIXTURE:-0}" in
+    0) ;;
+    1) [[ "$abi" == x86_64 && ${TG_ANDROID_MINIFIED_SMOKE:-0} == 0 ]] ;;
+    *) echo 'Unsupported Android upgrade fixture mode' >&2; exit 2 ;;
+esac
 linker="$ndk/$target"26-clang
 target_key=${target//-/_}
 export "CARGO_TARGET_${target_env}_LINKER=$linker"
@@ -64,6 +69,18 @@ unzip -q "$archive" -d "$work"
 stage=gradle
 bash ci/run-android-gradle.sh "$work/gradle-$version/bin/gradle" "$work/gradle.log" \
     --console=plain --no-daemon --project-dir android "${tasks[@]}"
+
+if [[ ${TG_ANDROID_BUILD_UPGRADE_FIXTURE:-0} == 1 ]]; then
+    stage=gradle-upgrade-fixture
+    # Same runner and debug key, reusing native/Kotlin inputs and the dependency
+    # cache populated by assembleDebug above. Neither test APK is distributed.
+    baseline=android/app/build/outputs/apk/debug/app-debug.apk
+    install -Dm644 "$baseline" android/app/build/ci-smoke/baseline.apk
+    bash ci/run-android-gradle.sh "$work/gradle-$version/bin/gradle" "$work/gradle-upgrade.log" \
+        --offline --console=plain --no-daemon --project-dir android \
+        -PtgSmokeVersionBump :app:assembleDebug
+    install -Dm644 "$baseline" android/app/build/ci-smoke/upgrade.apk
+fi
 
 if [[ ${TG_ANDROID_MINIFIED_SMOKE:-0} == 1 ]]; then
     stage=verify-minified-variant
