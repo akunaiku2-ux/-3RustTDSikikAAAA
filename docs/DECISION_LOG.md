@@ -10,3 +10,4 @@
 - 2026-12-13 — F1: limiter harus menahan cakupan akun/channel saat cakupan FLOOD_WAIT tidak jelas; jangan mengalihkan pekerjaan untuk menghindari pembatasan bersama.
 - 2026-12-13 — F2 membangun probe terisolasi; perbedaan `links=sqlite3` tidak dipaksakan ke satu lockfile. CI membentuk lock awal per probe dan melampirkannya ke artefak; aplikasi tetap `--locked`.
 - 2026-12-13 — Spike TDLib menargetkan C ABI tdjson dari sumber terpin, bukan prebuilt Linux atau wrapper yang mengunduh biner; executable Rust dan `.so` tdjson bukan perbandingan biner setara.
+- 2026-12-13 — Pilih rusqlite bundled: WAL/migrasi/rollback/FTS5 lulus pada kedua probe; [CI 49074179609](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49074179609), `66ae7412`, executable arm64 2.247.792 vs 3.129.480 byte; belum hasil ukuran APK atau perangkat.
