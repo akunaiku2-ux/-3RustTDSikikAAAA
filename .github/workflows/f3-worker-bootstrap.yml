@@ -1,0 +1,39 @@
+name: F3 snapshot worker bootstrap
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/f3-worker-bootstrap.yml']
+permissions:
+  contents: read
+jobs:
+  format-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Format and encode a checkable patch
+        run: |
+          set -euo pipefail
+          cargo fmt --all
+          git diff -- crates > "$RUNNER_TEMP/format.patch"
+          if [[ -s "$RUNNER_TEMP/format.patch" ]]; then
+            sha256sum "$RUNNER_TEMP/format.patch" | cut -d' ' -f1 | sed 's/^/::notice title=Rustfmt SHA256::/'
+            gzip -nc "$RUNNER_TEMP/format.patch" | base64 -w0 | fold -w1024 | awk '{printf "::notice title=Rustfmt part %03d::%s\n", NR, $0}'
+          fi
+      - name: Verify formatted code
+        run: |
+          set -euo pipefail
+          if ! cargo clippy --workspace --all-targets --locked --message-format=json -- -D warnings > "$RUNNER_TEMP/clippy.json"; then
+            jq -rs '[.[] | select(.reason == "compiler-message" and .message.level == "error")][:5][] | [.message.code.code // "rust", .message.message, ([.message.spans[] | select(.is_primary) | ((.file_name | split("/") | last) + ":" + (.line_start | tostring))] | join(","))] | @tsv' "$RUNNER_TEMP/clippy.json" | while IFS=$'\t' read -r code text span; do
+              printf '::error title=Rust %s::%s %s\n' "$code" "${text:0:180}" "$span"
+            done
+            exit 101
+          fi
+          if ! cargo test --workspace --locked > "$RUNNER_TEMP/test.log" 2>&1; then
+            sed -n -E 's/^test ([[:alnum:]_:]+) \.\.\. FAILED$/::error title=Fixture failed::\1/p' "$RUNNER_TEMP/test.log"
+            cat "$RUNNER_TEMP/test.log"
+            exit 101
+          fi
+          cat "$RUNNER_TEMP/test.log"
