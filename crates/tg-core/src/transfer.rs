@@ -1,3 +1,5 @@
+mod encoding;
+
 use crate::manifest::BUFFER_BYTES;
 use crate::{DEFAULT_PART_BYTES, Manifest, Part, QueueError, Space};
 use sha2::{Digest, Sha256};
@@ -10,7 +12,6 @@ const MAX_PARTS: usize = 32_768;
 pub struct UploadPlan {
     manifest: Manifest,
     fingerprint: [u8; 32],
-    part_bytes: NonZeroU64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -120,8 +121,6 @@ impl UploadPlan {
             return Err(TransferError::InvalidPlan);
         }
         let mut parts = Vec::new();
-        let mut fingerprint = Sha256::new();
-        fingerprint.update(b"tg-cloud-upload-plan-v1\0");
         let mut buffer = vec![0; BUFFER_BYTES];
         let mut total = 0_u64;
         loop {
@@ -144,19 +143,13 @@ impl UploadPlan {
             }
             let sha256: [u8; 32] = hash.finalize().into();
             total = total.checked_add(bytes).ok_or(TransferError::InvalidPlan)?;
-            fingerprint.update(bytes.to_be_bytes());
-            fingerprint.update(sha256);
             parts.push(Part { bytes, sha256 });
             if bytes < part_bytes.get() {
                 break;
             }
         }
         let manifest = Manifest::v1(parts, total).map_err(|_| TransferError::InvalidPlan)?;
-        Ok(Self {
-            manifest,
-            fingerprint: fingerprint.finalize().into(),
-            part_bytes,
-        })
+        Ok(Self::from_manifest(manifest))
     }
 
     pub fn manifest(&self) -> &Manifest {
@@ -165,7 +158,20 @@ impl UploadPlan {
 
     pub(crate) fn offset(&self, ordinal: usize) -> u64 {
         // At most MAX_PARTS parts of DEFAULT_PART_BYTES.
-        ordinal as u64 * self.part_bytes.get()
+        ordinal as u64 * self.manifest.parts().first().map_or(0, |part| part.bytes)
+    }
+
+    fn from_manifest(manifest: Manifest) -> Self {
+        let mut fingerprint = Sha256::new();
+        fingerprint.update(b"tg-cloud-upload-plan-v1\0");
+        for part in manifest.parts() {
+            fingerprint.update(part.bytes.to_be_bytes());
+            fingerprint.update(part.sha256);
+        }
+        Self {
+            manifest,
+            fingerprint: fingerprint.finalize().into(),
+        }
     }
 
     pub(crate) fn fingerprint(&self) -> &[u8] {
