@@ -62,6 +62,14 @@ def main():
         (output / f"{name}.json").write_text(
             json.dumps({"repo": repo, "commit": sha, **details}, indent=2, sort_keys=True) + "\n"
         )
+        # Publish only the numeric summary: artifact blob storage may be inaccessible to reviewers.
+        if "physical_lines" in details:
+            lines = ", ".join(f"{ext}={count}" for ext, count in sorted(details["physical_lines"].items()))
+            markers = details["todo_fixme_tokens"]
+            print(f"::notice title=Reference inventory::{repo} at {sha}: {lines}; "
+                  f"TODO={markers['TODO']}, FIXME={markers['FIXME']}")
+        else:
+            print(f"::warning title=Reference unavailable::{repo} at {sha}: {details['error_type']}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,5 @@
+# Gerak awal
+
+[DIAMATI-REFERENSI] `DrKLO/Telegram@4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7`, `TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java`: [1000–1056](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java#L1000-L1056) animasi mode aksi 200 ms pada jalur itu; [1433–1440](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ActionBar.java#L1433-L1440) tampil/sembunyi pencarian 150 ms. Ini observasi lokal, bukan durasi seluruh navigasi.
+
+[HIPOTESIS] Pertahankan posisi scroll saat masuk/keluar pencarian dan seleksi. Urutan bottom sheet: tampil dari bawah, kembalikan fokus ke pemicu saat tutup. Dialog: tetap di layar asal, fokus ke judul/aksi aman. Kurangi animasi: transisi seketika tanpa hilang status. Durasi/kurva FAB, navigasi, gestur balik, pull-to-refresh dan pemutar menunggu observasi atau uji parity; belum ada angka yang diklaim.

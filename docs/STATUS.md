@@ -1,8 +1,8 @@
 # Status — 2026-12-13
 
-**G-F0 lulus di CI; F1 baru dimulai.** [HASIL-CI] Commit `7c52b90f51c67cec5785cdeae04dac4fd3b7118f`, [run push 49072519081](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072519081) dan [run PR 49072522360](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072522360), keduanya **success**. Artefak: `tg-cloud-arm64-v8a-debug` dan `ci-report`. Build Rust host/lintas-target, Gradle lint/tes terkonfigurasi, ABI, ELF/ZIP 16 KiB, ukuran, dan tanda tangan debug lulus; APK skeleton belum dipasang pada perangkat. Tidak ada tag yang dipush atau aset rilis.
+**G-F0 lulus di CI; F1: keluaran riset disusun, menunggu bukti CI pada commit F1.** [HASIL-CI] Commit `7c52b90f51c67cec5785cdeae04dac4fd3b7118f`, [run push 49072519081](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072519081) dan [run PR 49072522360](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072522360), keduanya **success**. Artefak: `tg-cloud-arm64-v8a-debug` dan `ci-report`. Build Rust host/lintas-target, Gradle lint/tes terkonfigurasi, ABI, ELF/ZIP 16 KiB, ukuran, dan tanda tangan debug lulus; APK skeleton belum dipasang pada perangkat. Tidak ada tag yang dipush atau aset rilis.
 
-**Berikutnya:** lengkapi REA, sintesis dan spesifikasi desain sebelum F2. [Token awal](design/TOKENS.md) hanya mencakup observasi terpilih; bukan bukti parity. Integrasi Telegram tetap nonaktif (lihat `COMPLIANCE.md`).
+**Berikutnya:** verifikasi commit F1 lalu jalankan spike F2 tanpa sesi Telegram nyata. [Sintesis](rea/SYNTHESIS.md) membedakan temuan pada pin, cakupan terbuka, dan default untuk diuji. [Token awal](design/TOKENS.md) bukan bukti parity. Integrasi Telegram tetap nonaktif (lihat `COMPLIANCE.md`).
 
 Pelacakan: [F0 #1](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/1), [draft PR #2](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/2), [F1 #3](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/3).
 

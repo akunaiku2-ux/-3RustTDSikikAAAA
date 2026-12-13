@@ -1,4 +1,4 @@
-# Cakupan awal referensi
+# Cakupan referensi F1
 
 [TERVERIFIKASI-KODE] Pada 2026-12-13, enam commit berikut dapat diambil dangkal dari GitHub. Kolom bahasa menunjukkan ekstensi sumber dominan dalam pohon Git, bukan LOC atau hasil build. File lisensi ditinjau langsung pada pin yang sama; lihat [catatan lisensi](../LICENSE-NOTES.md).
 
@@ -11,6 +11,8 @@
 | [caamer20/Telegram-Drive](https://github.com/caamer20/Telegram-Drive/tree/e73f676f09a9e8ad6c406050ecdedb63770557d5) | `app/src-tauri/Cargo.toml`, `cli/Cargo.toml`, `Docs/`; Rust/TypeScript | Pohon dan `LICENSE`; tidak menjalankan skrip atau membaca file vendor sebagai pedoman |
 | [DrKLO/Telegram](https://github.com/DrKLO/Telegram/tree/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7) | `TMessagesProj/`, `TMessagesProj_App/`, `build.gradle`; Java/C++ | Pohon dan `LICENSE`; referensi desain saja |
 
-Belum diverifikasi: jalur kode kritis, isu/PR tiap referensi, dependensi dan LOC CI, token/motion UI, serta hipotesis README. Workflow inventaris manual mengeluarkan metadata pohon, hits TODO/FIXME, LOC fisik (termasuk komentar/vendor untuk ekstensi yang dihitung), dan hash file lisensi, bukan sumber. Status dispatch/artefak ada di `../STATUS.md`.
+**Kedalaman pembacaan F1.** Lisensi dibaca langsung; modul kritis dilacak melalui jalur kode terpilih (bukan semua cabang atau semua tes). Per repo, sampel satu issue dan satu PR dibaca sebagai laporan eksternal. Ringkasan dan bukti: [Teldrive](teldrive.md), [TeleDrive](teledrive.md), [telegrive](telegrive.md), [CloudGallery](cloudgallery.md), [Telegram-Drive](telegram-drive.md). Telegram Android: hanya ukuran/warna/gerak dari path desain yang dicatat; tidak menyalin kode atau aset. Tidak ada proyek rujukan yang dibangun atau dijalankan.
+
+**Celah terbuka:** kode native Android Telegram-Drive tidak tersedia pada pin; lisensi Teldrive tidak diketahui; perilaku jaringan/perangkat, ukuran/laju Telegram aktual, keamanan kripto independen dan parity belum diuji. Detail peripheral (seluruh aturan penamaan, semua error/migrasi DC, rclone dan seluruh histori issue/PR) tidak diaudit. Dasar keputusan dan batas adopsi di [SYNTHESIS](SYNTHESIS.md).
 
 [HASIL-CI] [Run 49072173756](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072173756), `c835aee22d541fc44b5917ce5edb16cac5ece755`, **success**, artefak `reference-inventory` terdaftar. File artefak belum dapat diunduh dari sandbox; hasil per referensi belum diperiksa di artefak.

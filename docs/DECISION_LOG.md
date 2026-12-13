@@ -6,3 +6,5 @@
 - 2026-12-13 — F0 cek ABI/signing/penyelarasan/ukuran dalam job runner Android yang sama; laporan memuat status dan tautan log run, bukan menyalin log mentah publik yang belum punya redaksi andal.
 - 2026-12-13 — Tidak mengaktifkan koneksi Telegram; bahas konflik akses konten channel vs Terms §3.3 dan cakupan klien drive vs §1.3 sebelum integrasi, dengan Saved Messages sebagai kandidat awal, bukan pengecualian yang diasumsikan.
 - 2026-12-13 — Workflow inventaris juga berjalan pada perubahan input inventaris di cabang Arena; dispatch manual belum terdaftar karena workflow belum di `main`. Kegagalan CI memakai anotasi tahap/diagnostik yang disaring; host unduhan log tidak dapat diakses dari sandbox.
+- 2026-12-13 — F1 mengoreksi asumsi Telegram-Drive: pin sudah punya multipart lokal dan pergantian profil; pertahankan manifest sendiri dan pisahkan batas objek sumber URL/ZIP dari upload multipart.
+- 2026-12-13 — F1: limiter harus menahan cakupan akun/channel saat cakupan FLOOD_WAIT tidak jelas; jangan mengalihkan pekerjaan untuk menghindari pembatasan bersama.

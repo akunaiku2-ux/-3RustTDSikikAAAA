@@ -10,3 +10,18 @@ Sumber: [DrKLO/Telegram `4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7`](https://gith
 | Palet default rujukan | [DIAMATI-REFERENSI] Latar `#FFFFFF`, pemisah `#D9D9D9`, nama daftar `#1A1D21`, pratinjau `#75787A`. Ini nilai default di sumber, bukan hasil pengukuran perangkat. | [`ThemeColors.java:79`](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ThemeColors.java#L79), [136](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ThemeColors.java#L136), [237–242](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ThemeColors.java#L237-L242) |
 
 Belum terverifikasi: Night, aksen, kontras akhir, bobot dan leading, padding/radius/ripple, pola gerak, perbedaan mode perangkat, komponen input, sheet/drawer, dan pemutar. Tidak ada screenshot rujukan atau aset eksternal disimpan.
+
+## Kandidat tema Day dan Night
+
+[DIAMATI-REFERENSI] Aset tema dibaca sebagai fakta warna (ARGB → hex), tidak disalin ke repo. `Day` file tidak mencantumkan latar umum dalam pencarian ini; putih disebut di baris *palet default* di atas, bukan di file Day.
+
+| Peran | Day | Night |
+|---|---|---|
+| Bilah atas | `#FFFFFF` | `#232326` |
+| Teks utama umum | `#333333` | `#FFFFFF` |
+| Teks sekunder umum | `#808384` | `#6EFFFFFF` (ARGB; komposit bergantung latar) |
+| Aksen teks | `#238AE3` | `#64B5EF` |
+| Pemisah | `#E6E6E6` | `#000000` |
+| Latar konten | Belum teramati pada file Day | `#181819` |
+
+Bukti: [`day.attheme:49–59`](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets/day.attheme#L49-L59), [121](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets/day.attheme#L121), [210–213](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets/day.attheme#L210-L213); [`night.attheme:88–101`](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets/night.attheme#L88-L101), [199–235](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets/night.attheme#L199-L235), [355–361](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets/night.attheme#L355-L361). Kontras diuji pada warna akhir; jangan memaksakan warna yang tidak dapat dibaca.

@@ -1,0 +1,8 @@
+# daveragos/telegrive
+
+Pin `ff6e448425e2beddd60833458963ae0be01b7d6c` ([pohon](https://github.com/daveragos/telegrive/tree/ff6e448425e2beddd60833458963ae0be01b7d6c)), GPLv3 → clean-room. LOC: COVERAGE.
+
+- **[TERVERIFIKASI-KODE]** `pubspec.yaml:10–27,47–55` Flutter/Dart, Drift/SQLite, TDLib dan WorkManager. `lib/infrastructure/database/tables.dart:12–97,216–308,381–460` folder/file, part, antrean, aset backup, dan mapping lokal. `lib/features/drive/domain/manifest.dart:39–61,87–96,129–156` metadata pada caption dengan rekaman penuh di part awal, part lain membawa identitas; deteksi bagian bukan jaminan hash/verifikasi akhir.
+- **[TERVERIFIKASI-KODE]** `lib/features/drive/data/index_copies.dart:63–103,131–161` snapshot indeks dengan batas ID pesan; `drive_sync.dart` di direktori sama (`171–188,218–304,337–364,454–458`) tetap mengandung pembacaan riwayat penuh, pembacaan susulan dan rebuild. TG Cloud jangan menjadikan pemindaian penuh syarat startup.
+- **[TERVERIFIKASI-KODE]** `lib/features/transfers/data/transfer_queue.dart:1012–1055,1248–1266,1333–1358` manajemen koneksi/retry; jadwal in-memory bukan bukti semua deadline dipulihkan. `lib/features/player/data/stream_server.dart:117–182,229–283` loopback Range, listener/token file tunggal untuk pemutar eksternal, masa kedaluwarsa idle; read-ahead dan pengelolaan download TDLib di `330–393`. Belum ada validasi bot/DC atau limits perangkat.
+- **[DARI-DOKUMENTASI]** [Issue 24](https://github.com/daveragos/telegrive/issues/24) meminta pemilihan folder backup, [PR 22](https://github.com/daveragos/telegrive/pull/22) berkaitan dengan pengemasan desktop, bukan fitur transfer. Tidak direproduksi. **[HIPOTESIS]** stabilitas 3, keringanan 3, kompleksitas 4, risiko lisensi 5.
