@@ -68,7 +68,14 @@ impl Queue {
             .query_row(
                 "INSERT INTO jobs (account, space, object, upload_plan, plan_bytes, snapshot_key)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
-                params![space.account, space.room, object, plan.fingerprint(), plan.encode(), key],
+                params![
+                    space.account,
+                    space.room,
+                    object,
+                    plan.fingerprint(),
+                    plan.encode(),
+                    key
+                ],
                 |row| row.get(0),
             )
             .map_err(QueueError::from)?;
@@ -87,8 +94,13 @@ impl Queue {
     ) -> Result<UploadStep, TransferError> {
         self.check_owner(lease)?;
         let job = lease.job();
-        let key = lease.snapshot_key.as_deref().ok_or(QueueError::InvalidInput)?;
-        let plan = self.load_upload_plan(job.space, job.id)?.ok_or(QueueError::CorruptState)?;
+        let key = lease
+            .snapshot_key
+            .as_deref()
+            .ok_or(QueueError::InvalidInput)?;
+        let plan = self
+            .load_upload_plan(job.space, job.id)?
+            .ok_or(QueueError::CorruptState)?;
         self.check_upload(lease, &plan, clock())?;
         let path = snapshot_path(root, job.space, key)?;
         let metadata = fs::symlink_metadata(&path)?;
@@ -110,10 +122,17 @@ impl Queue {
 }
 
 fn snapshot_path(root: &Path, space: Space, key: &str) -> Result<PathBuf, QueueError> {
-    if key.len() != 32 || !key.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
+    if key.len() != 32
+        || !key
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
         return Err(QueueError::CorruptState);
     }
-    Ok(root.join(space.account.to_string()).join(space.room.to_string()).join(key))
+    Ok(root
+        .join(space.account.to_string())
+        .join(space.room.to_string())
+        .join(key))
 }
 
 struct RemovePartial(PathBuf);
@@ -128,7 +147,10 @@ fn check_cancel(keep_going: &mut impl FnMut() -> bool) -> io::Result<()> {
     if keep_going() {
         Ok(())
     } else {
-        Err(io::Error::new(io::ErrorKind::Interrupted, "snapshot cancelled"))
+        Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "snapshot cancelled",
+        ))
     }
 }
 
@@ -149,7 +171,10 @@ impl<R: Read, F: FnMut() -> bool> Read for StagingReader<'_, R, F> {
             // Distinguish exact fit from a too-large source. Do not copy the probe byte.
             return match self.source.read(&mut output[..1])? {
                 0 => Ok(0),
-                _ => Err(io::Error::new(io::ErrorKind::FileTooLarge, "snapshot exceeds byte limit")),
+                _ => Err(io::Error::new(
+                    io::ErrorKind::FileTooLarge,
+                    "snapshot exceeds byte limit",
+                )),
             };
         }
         let allowed = self.remaining.min(output.len() as u64) as usize;

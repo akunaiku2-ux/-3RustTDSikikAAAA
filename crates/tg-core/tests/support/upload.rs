@@ -6,8 +6,7 @@ use std::io::{self, Cursor, Read};
 use std::num::NonZeroU64;
 use tg_core::{
     JobState, Manifest, Part, PartStore, Queue, QueueError, RecoveryStep, SnapshotPolicy,
-    StoreError, StoreProof,
-    TransferError, UploadPlan, UploadStep, UploadTarget, publish_verified,
+    StoreError, StoreProof, TransferError, UploadPlan, UploadStep, UploadTarget, publish_verified,
 };
 
 #[derive(Default)]
@@ -387,7 +386,9 @@ fn private_snapshots_resume_without_the_original_and_keep_scopes_separate()
         part_bytes: required(NonZeroU64::new(4))?,
         max_bytes: 10,
     };
-    let first = queue.enqueue_snapshot_upload(&root, FIRST, 1, fs::File::open(&source)?, policy, || true)?;
+    let first =
+        queue
+            .enqueue_snapshot_upload(&root, FIRST, 1, fs::File::open(&source)?, policy, || true)?;
     queue.enqueue_snapshot_upload(&root, OTHER, 1, fs::File::open(&source)?, policy, || true)?;
     fs::remove_file(source)?;
     assert_eq!(fs::read_dir(root.join("1/2"))?.count(), 1);
@@ -397,7 +398,13 @@ fn private_snapshots_resume_without_the_original_and_keep_scopes_separate()
     assert_eq!(lease.job().id, first);
     let plan = required(queue.load_upload_plan(FIRST, first)?)?;
     assert!(matches!(
-        queue.upload_step(&lease, &plan, &mut Cursor::new(b"0123456789"), &mut store, || 1),
+        queue.upload_step(
+            &lease,
+            &plan,
+            &mut Cursor::new(b"0123456789"),
+            &mut store,
+            || 1
+        ),
         Err(TransferError::Queue(QueueError::InvalidInput))
     ));
     assert_eq!(
@@ -411,7 +418,11 @@ fn private_snapshots_resume_without_the_original_and_keep_scopes_separate()
         assert_eq!(lease.job().id, first);
         assert_eq!(
             queue.snapshot_upload_step(&root, &lease, &mut store, || time)?,
-            if time == 4 { UploadStep::Published } else { UploadStep::PartConfirmed }
+            if time == 4 {
+                UploadStep::Published
+            } else {
+                UploadStep::PartConfirmed
+            }
         );
     }
     let target = required(store.published)?;
@@ -463,7 +474,8 @@ fn incomplete_cancelled_and_oversize_snapshots_do_not_leave_jobs()
 }
 
 #[test]
-fn missing_or_corrupt_snapshot_is_not_sent_to_the_store() -> Result<(), Box<dyn std::error::Error>> {
+fn missing_or_corrupt_snapshot_is_not_sent_to_the_store() -> Result<(), Box<dyn std::error::Error>>
+{
     let scratch = Scratch::create()?;
     let mut queue = Queue::open(&scratch.path().join("upload.db"))?;
     let root = scratch.path().join("snapshots");

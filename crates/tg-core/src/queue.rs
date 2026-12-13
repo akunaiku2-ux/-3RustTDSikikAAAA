@@ -6,8 +6,8 @@ mod upload;
 
 pub use index::{FolderEntry, SearchHit};
 pub use recovery::RecoveryStep;
-pub use snapshot::SnapshotPolicy;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+pub use snapshot::SnapshotPolicy;
 use std::path::Path;
 use std::sync::Arc;
 pub use upload::UploadStep;
