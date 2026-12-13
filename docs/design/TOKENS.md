@@ -1,4 +1,4 @@
-# Observasi desain awal — F1 masih terbuka
+# Observasi desain awal — baseline F1
 
 Sumber: [DrKLO/Telegram `4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7`](https://github.com/DrKLO/Telegram/tree/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7). Hanya fakta terukur; bukan jadwal adopsi kode/aset atau klaim visual perangkat.
 
@@ -9,7 +9,7 @@ Sumber: [DrKLO/Telegram `4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7`](https://gith
 | Judul dan pratinjau daftar | [DIAMATI-REFERENSI] Ukuran paint 17/16 dalam dp pada mode dua baris; 16/15 pada konfigurasi tiga baris yang diamati. TG Cloud akan memakai sp agar skala font aksesibel; kesetaraan visual belum diuji. | [`DialogCell.java:1311–1319`](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/Cells/DialogCell.java#L1311-L1319) |
 | Palet default rujukan | [DIAMATI-REFERENSI] Latar `#FFFFFF`, pemisah `#D9D9D9`, nama daftar `#1A1D21`, pratinjau `#75787A`. Ini nilai default di sumber, bukan hasil pengukuran perangkat. | [`ThemeColors.java:79`](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ThemeColors.java#L79), [136](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ThemeColors.java#L136), [237–242](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/ThemeColors.java#L237-L242) |
 
-Belum terverifikasi: Night, aksen, kontras akhir, bobot dan leading, padding/radius/ripple, pola gerak, perbedaan mode perangkat, komponen input, sheet/drawer, dan pemutar. Tidak ada screenshot rujukan atau aset eksternal disimpan.
+Belum terverifikasi: seluruh state Day/Night, kontras akhir, bobot dan leading, padding/radius/ripple, pola gerak, perbedaan mode perangkat, komponen input, sheet/drawer, dan pemutar. Tidak ada screenshot rujukan atau aset eksternal disimpan.
 
 ## Kandidat tema Day dan Night
 

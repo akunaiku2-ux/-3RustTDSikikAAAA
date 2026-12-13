@@ -16,3 +16,16 @@
 **Celah terbuka:** kode native Android Telegram-Drive tidak tersedia pada pin; lisensi Teldrive tidak diketahui; perilaku jaringan/perangkat, ukuran/laju Telegram aktual, keamanan kripto independen dan parity belum diuji. Detail peripheral (seluruh aturan penamaan, semua error/migrasi DC, rclone dan seluruh histori issue/PR) tidak diaudit. Dasar keputusan dan batas adopsi di [SYNTHESIS](SYNTHESIS.md).
 
 [HASIL-CI] [Run 49072173756](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072173756), `c835aee22d541fc44b5917ce5edb16cac5ece755`, **success**, artefak `reference-inventory` terdaftar. File artefak belum dapat diunduh dari sandbox; hasil per referensi belum diperiksa di artefak.
+
+### Inventaris terukur
+
+[HASIL-CI] [Run 49073381327](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49073381327), SHA `8df4d8489a5ee2d4143e18895adbd41b2d152abd`, **success**, artefak `reference-inventory`. Enam hasil terbaca dari [anotasi job](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49073381327/job/150951819034); ini **baris fisik**, termasuk komentar, vendor/generate pada ekstensi yang disapu, bukan SLOC atau perbandingan performa.
+
+| Repo | Baris fisik ekstensi utama | TODO / FIXME dalam ekstensi yang dihitung |
+|---|---|---|
+| Teldrive | Go 157.859; TS/TSX 41.620; SQL 3.556 | 0 / 0 |
+| TeleDrive | Kotlin 76.891; KTS 872 | 0 / 0 |
+| telegrive | Dart 133.856; Kotlin 2.831; C++ 471 | 0 / 0 |
+| CloudGallery | Kotlin 20.230; KTS 223 | 0 / 0 |
+| Telegram-Drive | Rust 110.288; TS/TSX 42.838 | 5 / 0 |
+| Telegram Android | Java 1.729.457; C/C++/header 170.998; Kotlin 4.659 | 199 / 2 |

@@ -1,8 +1,10 @@
 # Status — 2026-12-13
 
-**G-F0 lulus di CI; F1: keluaran riset disusun, menunggu bukti CI pada commit F1.** [HASIL-CI] Commit `7c52b90f51c67cec5785cdeae04dac4fd3b7118f`, [run push 49072519081](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072519081) dan [run PR 49072522360](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072522360), keduanya **success**. Artefak: `tg-cloud-arm64-v8a-debug` dan `ci-report`. Build Rust host/lintas-target, Gradle lint/tes terkonfigurasi, ABI, ELF/ZIP 16 KiB, ukuran, dan tanda tangan debug lulus; APK skeleton belum dipasang pada perangkat. Tidak ada tag yang dipush atau aset rilis.
+**G-F0 lulus di CI; G-F1 lulus untuk keluaran riset awal.** [HASIL-CI] Commit `7c52b90f51c67cec5785cdeae04dac4fd3b7118f`, [run push 49072519081](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072519081) dan [run PR 49072522360](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072522360), keduanya **success**. Artefak: `tg-cloud-arm64-v8a-debug` dan `ci-report`. Build Rust host/lintas-target, Gradle lint/tes terkonfigurasi, ABI, ELF/ZIP 16 KiB, ukuran, dan tanda tangan debug lulus; APK skeleton belum dipasang pada perangkat. Tidak ada tag yang dipush atau aset rilis.
 
-**Berikutnya:** verifikasi commit F1 lalu jalankan spike F2 tanpa sesi Telegram nyata. [Sintesis](rea/SYNTHESIS.md) membedakan temuan pada pin, cakupan terbuka, dan default untuk diuji. [Token awal](design/TOKENS.md) bukan bukti parity. Integrasi Telegram tetap nonaktif (lihat `COMPLIANCE.md`).
+**[HASIL-CI] F1:** `8df4d8489a5ee2d4143e18895adbd41b2d152abd`; [run inventaris 49073381327](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49073381327) **success**, `reference-inventory`; [run CI 49073381349](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49073381349) **success**, `ci-report` dan `tg-cloud-arm64-v8a-debug` (masih skeleton). Inventaris menghasilkan enam ringkasan numerik; CI tidak memvalidasi perilaku repo referensi.
+
+**Berikutnya:** [spike F2](F2_SPIKE_PLAN.md) tanpa sesi Telegram nyata. [Sintesis](rea/SYNTHESIS.md) membedakan temuan pada pin, cakupan terbuka, dan default untuk diuji. [Token awal](design/TOKENS.md) bukan bukti parity. Integrasi Telegram tetap nonaktif (lihat `COMPLIANCE.md`).
 
 Pelacakan: [F0 #1](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/1), [draft PR #2](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/2), [F1 #3](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/3).
 
