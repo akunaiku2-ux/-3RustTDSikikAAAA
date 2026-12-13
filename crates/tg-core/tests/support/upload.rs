@@ -687,3 +687,44 @@ fn snapshot_tick_does_not_bypass_durable_cooldown_or_review()
     assert_eq!(store.calls, [0, 0, 0]);
     Ok(())
 }
+
+#[test]
+fn snapshot_tick_releases_untouched_lease_when_cooldown_arrives_during_preflight()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("upload.db");
+    let root = scratch.path().join("snapshots");
+    let mut queue = Queue::open(&path)?;
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 4,
+    };
+    let id = queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"abcd"[..], policy, || true)?;
+    let observer = rusqlite::Connection::open(&path)?;
+    let samples = Cell::new(0);
+    let mut store = FakeStore::default();
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || {
+            samples.set(samples.get() + 1);
+            if samples.get() == 4 {
+                // Claim and both preflight validations have finished. Simulate a wait
+                // learned by another connection before the no-I/O barrier commits.
+                assert!(observer.execute("UPDATE gate SET cooldown_until=9 WHERE singleton=1", []).is_ok());
+            }
+            2
+        })?,
+        SnapshotTick::Attempt { job, outcome: Ok(UploadStep::Waiting) } if job.id == id
+    ));
+    assert!(store.calls.is_empty());
+    assert_eq!(required(queue.get(FIRST, id)?)?.state, JobState::Ready);
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 8)?,
+        SnapshotTick::Idle(SnapshotIdle::CoolingDown { until: 9 })
+    ));
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 9)?,
+        SnapshotTick::Attempt { outcome: Ok(UploadStep::PartConfirmed), .. }
+    ));
+    assert_eq!(store.calls, [0]);
+    Ok(())
+}

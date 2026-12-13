@@ -108,7 +108,9 @@ impl Queue {
             return Err(TransferError::PartMismatch);
         }
         let Some(part) = parts.get(ordinal).copied() else {
-            self.begin_upload_attempt(lease, clock())?;
+            if !self.begin_upload_attempt(lease, clock())? {
+                return Ok(UploadStep::Waiting);
+            }
             let result = store.publish(target, plan.manifest());
             return match result {
                 Ok(()) => {
@@ -122,7 +124,9 @@ impl Queue {
             };
         };
         source.seek(SeekFrom::Start(plan.offset(ordinal)))?;
-        self.begin_upload_attempt(lease, clock())?;
+        if !self.begin_upload_attempt(lease, clock())? {
+            return Ok(UploadStep::Waiting);
+        }
         let mut checked = CheckedPart::new(source, part);
         match store.put_part(target, ordinal, part, &mut checked) {
             Ok(()) => {
@@ -169,14 +173,19 @@ impl Queue {
         Ok(())
     }
 
-    // Arm the crash barrier immediately before provider I/O. A lost commit/response
-    // cannot lead to a second operation on this lease, even if the process survived.
-    fn begin_upload_attempt(&mut self, lease: &Lease, now: i64) -> Result<(), QueueError> {
-        let (tx, _) = self.at_time(now)?;
+    // Arm immediately before provider I/O. Honor a wait that appeared while the
+    // source was being verified: release the untouched lease without marking ambiguity.
+    fn begin_upload_attempt(&mut self, lease: &Lease, now: i64) -> Result<bool, QueueError> {
+        let (tx, cooldown) = self.at_time(now)?;
+        let armed = now >= cooldown && cooldown != i64::MAX;
         require_one(tx.execute(
-            "UPDATE jobs SET store_started=1 WHERE id=?1 AND generation=?2 AND state=?3
-             AND lease_until>?4 AND checkpoint=?5 AND store_started=0",
+            "UPDATE jobs SET store_started=?1, state=?2,
+                 lease_until=CASE WHEN ?1 THEN lease_until ELSE NULL END
+             WHERE id=?3 AND generation=?4 AND state=?5 AND lease_until>?6
+             AND checkpoint=?7 AND store_started=0",
             params![
+                armed,
+                if armed { RUNNING } else { READY },
                 lease.job.id,
                 lease.generation,
                 RUNNING,
@@ -185,7 +194,7 @@ impl Queue {
             ],
         )?)?;
         tx.commit()?;
-        Ok(())
+        Ok(armed)
     }
 
     fn record_upload_part(&mut self, lease: &Lease, now: i64) -> Result<(), QueueError> {
