@@ -743,10 +743,16 @@ fn snapshot_tick_cancellation_preserves_checkpoint_and_avoids_store_io()
     for (now, stop_at) in [(2, 2), (3, 4), (4, 5)] {
         let mut checks = 0;
         assert!(matches!(
-            queue.tick_snapshot_cancellable(&root, &mut store, 10, || now, || {
-                checks += 1;
-                checks < stop_at
-            })?,
+            queue.tick_snapshot_cancellable(
+                &root,
+                &mut store,
+                10,
+                || now,
+                || {
+                    checks += 1;
+                    checks < stop_at
+                }
+            )?,
             SnapshotTick::Attempt {
                 outcome: Err(TransferError::Cancelled),
                 ..
@@ -767,10 +773,16 @@ fn snapshot_tick_cancellation_preserves_checkpoint_and_avoids_store_io()
     ));
     let mut checks = 0;
     assert!(matches!(
-        queue.tick_snapshot_cancellable(&root, &mut store, 10, || 6, || {
-            checks += 1;
-            checks < 3
-        })?,
+        queue.tick_snapshot_cancellable(
+            &root,
+            &mut store,
+            10,
+            || 6,
+            || {
+                checks += 1;
+                checks < 3
+            }
+        )?,
         SnapshotTick::Attempt {
             outcome: Err(TransferError::Cancelled),
             ..

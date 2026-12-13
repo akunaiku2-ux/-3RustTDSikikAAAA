@@ -73,7 +73,8 @@ impl Queue {
             Dispatch::Idle(reason) => Ok(SnapshotTick::Idle(reason)),
             Dispatch::Claimed(lease) => Ok(SnapshotTick::Attempt {
                 job: lease.job(),
-                outcome: self.snapshot_upload_step_cancellable(root, &lease, store, clock, keep_going),
+                outcome: self
+                    .snapshot_upload_step_cancellable(root, &lease, store, clock, keep_going),
             }),
         }
     }
