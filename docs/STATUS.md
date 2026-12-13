@@ -24,3 +24,7 @@ Pelacakan: [F0 #1](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/1), 
 - [HASIL-CI] Cache/cancel sintetis lulus empat kombinasi. Default desain Axum + Tokio current-thread, rusqlite bundled, dan Grammers (offline). UniFFI async/JNA berjalan di Linux; paket Android R8 terisolasi lulus verifikasi build/ABI/penyelarasan/signing, tanpa eksekusi Android. Dua parser torrent lulus metadata + link, tetapi fitur tetap nonaktif. [F2 #4](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/4) tetap terbuka.
 
 - [HASIL-CI] [PR #2](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/2) sudah digabung pemilik repo pada `1ce7844`. GitHub Actions [49075562281](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49075562281) lulus fixture R8/JNA; perubahan bukti berikutnya tetap di cabang Arena ini.
+
+### Awal F3 / M1
+
+[F3 #6](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/6) diiris sebagai inti offline: antrean SQLite dengan namespace, lease/checkpoint/cooldown, serta download verifier multipart berbasis stream. Belum ada worker transfer, FTS produk, upload, SAF, UI, integrasi Telegram, atau klaim G-F3. Bukti platform F2 tetap dicatat terpisah.

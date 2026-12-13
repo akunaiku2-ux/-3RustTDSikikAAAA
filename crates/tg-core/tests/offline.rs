@@ -3,10 +3,18 @@ use std::fs;
 use std::io::{self, Cursor};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use tg_core::{DownloadError, JobState, Manifest, Part, Queue, QueueError, Space, publish_verified};
+use tg_core::{
+    DownloadError, JobState, Manifest, Part, Queue, QueueError, Space, publish_verified,
+};
 
-const FIRST: Space = Space { account: 1, room: 2 };
-const OTHER: Space = Space { account: 2, room: 2 };
+const FIRST: Space = Space {
+    account: 1,
+    room: 2,
+};
+const OTHER: Space = Space {
+    account: 2,
+    room: 2,
+};
 
 struct Scratch(PathBuf);
 
@@ -52,18 +60,27 @@ fn checkpoint_and_global_cooldown_survive_reopen() -> Result<(), Box<dyn std::er
     let mut concurrent = Queue::open(&path)?;
     assert!(concurrent.claim(6, 30)?.is_none());
     queue.confirm_part(&lease, 7, 1)?;
-    assert!(matches!(queue.confirm_part(&lease, 8, 3), Err(QueueError::StaleLease)));
+    assert!(matches!(
+        queue.confirm_part(&lease, 8, 3),
+        Err(QueueError::StaleLease)
+    ));
     queue.flood_wait(&lease, 8, 901)?;
     drop(queue);
     drop(concurrent);
 
     let mut queue = Queue::open(&path)?;
-    assert!(matches!(queue.claim(7, 30), Err(QueueError::ClockRegressed)));
+    assert!(matches!(
+        queue.claim(7, 30),
+        Err(QueueError::ClockRegressed)
+    ));
     assert!(queue.claim(908, 30)?.is_none());
     let resumed = required(queue.claim(909, 30)?)?;
     assert_eq!(resumed.job().id, id);
     assert_eq!(resumed.job().confirmed_parts, 1);
-    assert!(matches!(queue.finish(&lease, 910), Err(QueueError::StaleLease)));
+    assert!(matches!(
+        queue.finish(&lease, 910),
+        Err(QueueError::StaleLease)
+    ));
     queue.finish(&resumed, 910)?;
     assert_eq!(required(queue.get(FIRST, id)?)?.state, JobState::Done);
     assert_eq!(required(queue.claim(911, 30)?)?.job().id, other);
@@ -71,7 +88,8 @@ fn checkpoint_and_global_cooldown_survive_reopen() -> Result<(), Box<dyn std::er
 }
 
 #[test]
-fn expired_attempt_requires_review_instead_of_automatic_replay() -> Result<(), Box<dyn std::error::Error>> {
+fn expired_attempt_requires_review_instead_of_automatic_replay()
+-> Result<(), Box<dyn std::error::Error>> {
     let scratch = Scratch::create()?;
     let path = scratch.path().join("queue.db");
     let mut queue = Queue::open(&path)?;
@@ -86,24 +104,39 @@ fn expired_attempt_requires_review_instead_of_automatic_replay() -> Result<(), B
     let job = required(queue.get(FIRST, id)?)?;
     assert_eq!(job.state, JobState::NeedsReview);
     assert_eq!(job.confirmed_parts, 1);
-    assert!(matches!(queue.finish(&lease, 5), Err(QueueError::StaleLease)));
+    assert!(matches!(
+        queue.finish(&lease, 5),
+        Err(QueueError::StaleLease)
+    ));
     Ok(())
 }
 
 #[test]
-fn verified_download_never_replaces_an_existing_destination() -> Result<(), Box<dyn std::error::Error>> {
+fn verified_download_never_replaces_an_existing_destination()
+-> Result<(), Box<dyn std::error::Error>> {
     let scratch = Scratch::create()?;
     let stage = scratch.path().join("staged");
     let dest = scratch.path().join("dest");
     let parts: [&[u8]; 2] = [b"abcd", b"efgh"];
-    let manifest = Manifest::v1(parts.iter().map(|data| Part {
-        bytes: 4,
-        sha256: Sha256::digest(data).into(),
-    }).collect(), 8)?;
+    let manifest = Manifest::v1(
+        parts
+            .iter()
+            .map(|data| Part {
+                bytes: 4,
+                sha256: Sha256::digest(data).into(),
+            })
+            .collect(),
+        8,
+    )?;
     let corrupt = [&b"Abcd"[..], parts[1]];
     let long = [&b"abcde"[..], parts[1]];
     assert!(matches!(
-        publish_verified(&manifest, |i| corrupt.get(i).map(Cursor::new), &stage, &dest),
+        publish_verified(
+            &manifest,
+            |i| corrupt.get(i).map(Cursor::new),
+            &stage,
+            &dest
+        ),
         Err(DownloadError::WrongHash)
     ));
     assert!(matches!(

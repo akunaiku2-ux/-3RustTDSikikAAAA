@@ -97,7 +97,9 @@ impl Queue {
             _ => return Err(QueueError::UnsupportedSchema),
         }
         schema.commit()?;
-        let mode = db.query_row("PRAGMA journal_mode = WAL", [], |row| row.get::<_, String>(0))?;
+        let mode = db.query_row("PRAGMA journal_mode = WAL", [], |row| {
+            row.get::<_, String>(0)
+        })?;
         if mode != "wal" {
             return Err(QueueError::Storage(rusqlite::Error::InvalidQuery));
         }
@@ -123,16 +125,24 @@ impl Queue {
             params![id, space.account, space.room],
             |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)?)),
         ).optional()?;
-        values.map(|(object, confirmed_parts, state)| {
-            let state = match state {
-                READY => JobState::Ready,
-                RUNNING => JobState::Running,
-                DONE => JobState::Done,
-                REVIEW => JobState::NeedsReview,
-                _ => return Err(QueueError::CorruptState),
-            };
-            Ok(Job { id, space, object, confirmed_parts, state })
-        }).transpose()
+        values
+            .map(|(object, confirmed_parts, state)| {
+                let state = match state {
+                    READY => JobState::Ready,
+                    RUNNING => JobState::Running,
+                    DONE => JobState::Done,
+                    REVIEW => JobState::NeedsReview,
+                    _ => return Err(QueueError::CorruptState),
+                };
+                Ok(Job {
+                    id,
+                    space,
+                    object,
+                    confirmed_parts,
+                    state,
+                })
+            })
+            .transpose()
     }
 
     pub fn claim(&mut self, now: i64, lease_seconds: i64) -> Result<Option<Lease>, QueueError> {
@@ -192,7 +202,9 @@ impl Queue {
         if now < 0 {
             return Err(QueueError::InvalidInput);
         }
-        let tx = self.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (cooldown, previous) = tx.query_row(
             "SELECT cooldown_until, last_clock FROM gate WHERE singleton=1",
             [],
@@ -214,27 +226,39 @@ fn deadline(now: i64, seconds: i64) -> Result<i64, QueueError> {
 }
 
 fn claim_one(tx: &Transaction<'_>, lease_until: i64) -> Result<Option<Lease>, QueueError> {
-    let lease = tx.query_row(
-        "UPDATE jobs SET state=?1, lease_until=?2, generation=generation+1
+    let lease = tx
+        .query_row(
+            "UPDATE jobs SET state=?1, lease_until=?2, generation=generation+1
          WHERE id=(SELECT id FROM jobs WHERE state=?3 ORDER BY id LIMIT 1)
          AND NOT EXISTS (SELECT 1 FROM jobs WHERE state=?1)
          RETURNING id, account, space, object, checkpoint, generation",
-        params![RUNNING, lease_until, READY],
-        |row| Ok(Lease {
-            job: Job {
-                id: row.get(0)?,
-                space: Space { account: row.get(1)?, room: row.get(2)? },
-                object: row.get(3)?,
-                confirmed_parts: row.get(4)?,
-                state: JobState::Running,
+            params![RUNNING, lease_until, READY],
+            |row| {
+                Ok(Lease {
+                    job: Job {
+                        id: row.get(0)?,
+                        space: Space {
+                            account: row.get(1)?,
+                            room: row.get(2)?,
+                        },
+                        object: row.get(3)?,
+                        confirmed_parts: row.get(4)?,
+                        state: JobState::Running,
+                    },
+                    generation: row.get(5)?,
+                })
             },
-            generation: row.get(5)?,
-        }),
-    ).optional()?;
+        )
+        .optional()?;
     Ok(lease)
 }
 
-fn change_lease(tx: &Transaction<'_>, lease: &Lease, now: i64, state: i64) -> Result<(), QueueError> {
+fn change_lease(
+    tx: &Transaction<'_>,
+    lease: &Lease,
+    now: i64,
+    state: i64,
+) -> Result<(), QueueError> {
     require_one(tx.execute(
         "UPDATE jobs SET state=?1, lease_until=NULL WHERE id=?2 AND generation=?3 AND state=?4
          AND lease_until>?5",
@@ -243,5 +267,9 @@ fn change_lease(tx: &Transaction<'_>, lease: &Lease, now: i64, state: i64) -> Re
 }
 
 fn require_one(changed: usize) -> Result<(), QueueError> {
-    if changed == 1 { Ok(()) } else { Err(QueueError::StaleLease) }
+    if changed == 1 {
+        Ok(())
+    } else {
+        Err(QueueError::StaleLease)
+    }
 }
