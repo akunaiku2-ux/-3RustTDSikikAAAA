@@ -512,6 +512,12 @@ fn missing_or_corrupt_snapshot_is_not_sent_to_the_store() -> Result<(), Box<dyn 
         queue.resume_repaired_snapshot(&root, FIRST, id),
         Err(TransferError::PartMismatch)
     ));
+    // The immediately runnable ordinal can match while an unsent suffix is corrupt.
+    fs::write(&path, b"12349999")?;
+    assert!(matches!(
+        queue.resume_repaired_snapshot(&root, FIRST, id),
+        Err(TransferError::PartMismatch)
+    ));
     assert!(queue.resume_repaired_snapshot(&root, OTHER, id).is_err());
     assert!(matches!(
         queue.tick_snapshot(&root, &mut store, 10, || 3)?,
@@ -765,6 +771,14 @@ fn snapshot_repair_requires_the_full_manifest_and_resumes_at_original_checkpoint
             ..
         }
     ));
+    // In-place restoration must verify even the prefix already present at the store.
+    fs::write(&original, b"BAD!efgh")?;
+    assert!(matches!(
+        queue.resume_repaired_snapshot(&root, FIRST, id),
+        Err(TransferError::PartMismatch)
+    ));
+    assert_eq!(store.calls, [0]);
+    fs::write(&original, b"deadbeef")?;
     // A matching next ordinal is not enough: the already sent prefix must match too.
     assert!(matches!(
         queue.repair_snapshot_upload(&root, FIRST, id, &b"BAD!efgh"[..], || true),

@@ -3,9 +3,12 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-path, mode, package = sys.argv[1:]
+path, mode, package, *rotation = sys.argv[1:]
 selectors = {
+    "airplane": ("settings", {"Airplane mode", "Mode pesawat"}),
     "pick": ("app", {"Check a local file", "Periksa file lokal"}),
+    "hint": ("app", {"Read-only check up to 16 MiB. Nothing is saved or uploaded.",
+                      "Pemeriksaan baca-saja hingga 16 MiB. Tidak ada yang disimpan atau diunggah."}),
     "picker": ("documents", set()),
     "roots": ("documents", {"Show roots", "Open navigation drawer", "Tampilkan root"}),
     "downloads": ("documents", {"Downloads", "Unduhan"}),
@@ -19,8 +22,11 @@ selectors = {
 }
 source, labels = selectors[mode]
 root = ET.parse(path).getroot()
+if rotation and rotation[0] != "any" and root.get("rotation") != rotation[0]:
+    raise SystemExit(1)
 packages = {
     "app": {package},
+    "settings": {"com.android.settings"},
     "documents": {"com.android.documentsui", "com.google.android.documentsui"},
 }[source]
 nodes = [node for node in root.iter("node") if node.get("package") in packages]

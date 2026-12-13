@@ -143,7 +143,8 @@ impl Queue {
     }
 
     /// Requeue a local-only failure after the trusted snapshot adapter restored the file.
-    /// Checks scope, immutable plan and the current ordinal without touching store or clock.
+    /// Checks every ordinal against the immutable plan before requeueing, without
+    /// touching the store or clock. The trusted adapter must keep the file stable.
     pub fn resume_repaired_snapshot(
         &self,
         root: &Path,
@@ -154,11 +155,14 @@ impl Queue {
         let plan = self
             .load_upload_plan(space, id)?
             .ok_or(QueueError::CorruptState)?;
-        verify_source(
-            &snapshot_path(root, space, &saved.key)?,
-            &plan,
-            saved.checkpoint,
-        )?;
+        let path = snapshot_path(root, space, &saved.key)?;
+        let mut file = open_snapshot_source(&path, plan.manifest())?;
+        for part in plan.manifest().parts() {
+            verify_part(&mut file, *part)?;
+        }
+        if file.read(&mut [0])? != 0 {
+            return Err(TransferError::PartMismatch);
+        }
         self.requeue_snapshot(space, id, &saved, &saved.key)?;
         Ok(())
     }
@@ -248,22 +252,30 @@ struct BlockedSnapshot {
 }
 
 fn verify_source(path: &Path, plan: &UploadPlan, checkpoint: i64) -> Result<File, TransferError> {
-    let metadata = fs::symlink_metadata(path)?;
-    if !metadata.is_file() || metadata.len() != plan.manifest().bytes() {
-        return Err(TransferError::PartMismatch);
-    }
-    let mut file = File::open(path)?;
+    let mut file = open_snapshot_source(path, plan.manifest())?;
     let ordinal = usize::try_from(checkpoint).map_err(|_| QueueError::CorruptState)?;
     let parts = plan.manifest().parts();
     if let Some(part) = parts.get(ordinal).copied() {
         file.seek(SeekFrom::Start(plan.offset(ordinal)))?;
-        let mut checked = CheckedPart::new(&mut file, part);
-        io::copy(&mut checked, &mut io::sink())?;
-        checked.verify()?;
+        verify_part(&mut file, part)?;
     } else if ordinal != parts.len() {
         return Err(QueueError::CorruptState.into());
     }
     Ok(file)
+}
+
+fn open_snapshot_source(path: &Path, manifest: &Manifest) -> Result<File, TransferError> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.is_file() || metadata.len() != manifest.bytes() {
+        return Err(TransferError::PartMismatch);
+    }
+    Ok(File::open(path)?)
+}
+
+fn verify_part(file: &mut File, part: crate::Part) -> Result<(), TransferError> {
+    let mut checked = CheckedPart::new(file, part);
+    io::copy(&mut checked, &mut io::sink())?;
+    checked.verify()
 }
 
 fn snapshot_path(root: &Path, space: Space, key: &str) -> Result<PathBuf, QueueError> {

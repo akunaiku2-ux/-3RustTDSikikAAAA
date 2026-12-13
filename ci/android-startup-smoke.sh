@@ -84,30 +84,24 @@ else
     adb shell wm dismiss-keyguard
 fi
 
-stage=offline-airplane-flag
+stage=offline-airplane-mode
 if [[ "$api" == 26 ]]; then
-    adb shell settings put global airplane_mode_on 1
-else
-    adb shell cmd connectivity airplane-mode enable
-fi
-stage=offline-wifi
-timeout 10 adb shell svc wifi disable
-stage=offline-data
-if [[ "$api" == 26 ]]; then
-    # Simulate loss of cellular registration at the emulator modem. Some older
-    # images terminate the shell when svc data restarts the telephony service.
-    timeout 10 adb emu gsm data unregistered
-else
-    timeout 10 adb shell svc data disable
-fi
-stage=offline-verify
-test "$(adb shell settings get global airplane_mode_on)" = 1
-if [[ "$api" == 26 ]]; then
-    # Setting the flag alone on Oreo does not toggle radios. Explicitly disable
-    # both transports above and wait until ConnectivityService has no default.
+    # Use the Settings toggle on Oreo, where the modern connectivity shell
+    # command is absent and `svc wifi disable` exited 137 on the CI image.
+    timeout 20 adb shell am start -W -a android.settings.AIRPLANE_MODE_SETTINGS
+    timeout 15 adb shell uiautomator dump /data/local/tmp/tg-airplane.xml
+    timeout 5 adb shell cat /data/local/tmp/tg-airplane.xml > "$work/airplane.xml"
+    coords=$(python3 ci/android-picker-node.py "$work/airplane.xml" airplane "$pkg")
+    read -r x y <<< "$coords"
+    if [[ $(adb shell settings get global airplane_mode_on) != 1 ]]; then
+        timeout 5 adb shell input tap "$x" "$y"
+    fi
+    # Check the actual default route as well as the setting before installing.
+    stage=offline-verify
     disconnected=false
     for _ in {1..10}; do
-        if timeout 5 adb shell dumpsys connectivity > "$work/connectivity" &&
+        if [[ $(timeout 5 adb shell settings get global airplane_mode_on) == 1 ]] &&
+            timeout 5 adb shell dumpsys connectivity > "$work/connectivity" &&
             grep -Eq '^[[:space:]]*Active default network: none[[:space:]]*$' "$work/connectivity"; then
             disconnected=true
             break
@@ -115,6 +109,12 @@ if [[ "$api" == 26 ]]; then
         sleep 1
     done
     test "$disconnected" = true
+    timeout 5 adb shell input keyevent KEYCODE_HOME
+else
+    adb shell cmd connectivity airplane-mode enable
+    timeout 10 adb shell svc wifi disable
+    timeout 10 adb shell svc data disable
+    test "$(adb shell settings get global airplane_mode_on)" = 1
 fi
 stage=install-offline
 if adb shell pm list packages "$pkg" | grep -Fxq "package:$pkg"; then
@@ -122,22 +122,27 @@ if adb shell pm list packages "$pkg" | grep -Fxq "package:$pkg"; then
     exit 1
 fi
 adb install "$apk"
-adb shell run-as "$pkg" test ! -e databases/offline.db
+if [[ "$api" == 35 ]]; then
+    adb shell run-as "$pkg" test ! -e databases/offline.db
+fi
 
-open_and_check() {
+check_storage_ui() {
     local expected=$1
-    timeout 30 adb shell am start -W -n "$pkg/app.tgcloud.drive.MainActivity"
+    local rotation=${2:-any}
     local attempt
     for attempt in {1..6}; do
         if timeout 5 adb shell rm -f /data/local/tmp/tg-startup.xml &&
             timeout 10 adb shell uiautomator dump /data/local/tmp/tg-startup.xml >/dev/null &&
             timeout 5 adb shell cat /data/local/tmp/tg-startup.xml > "$work/ui.xml" &&
-            python3 - "$work/ui.xml" "$expected" "$pkg" <<'PY'
+            python3 - "$work/ui.xml" "$expected" "$pkg" "$rotation" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
 
 root = ET.parse(sys.argv[1]).getroot()
 mode = sys.argv[2]
+rotation = sys.argv[4]
+if rotation != "any" and root.get("rotation") != rotation:
+    raise SystemExit(1)
 texts = [node.get("text", "") for node in root.iter("node")
          if node.get("package") == sys.argv[3]]
 ready = ("Local storage ready.", "Penyimpanan lokal siap.")
@@ -164,6 +169,35 @@ PY
     printf 'Expected storage status (%s) not found in the application UI\n' "$expected" >&2
     return 1
 }
+
+open_and_check() {
+    timeout 30 adb shell am start -W -n "$pkg/app.tgcloud.drive.MainActivity"
+    check_storage_ui "$1"
+}
+
+if [[ "$api" == 26 ]]; then
+    # The older image did not support our run-as fixture commands. Keep this
+    # check at the app boundary: real install, ready UI, process death and ready UI.
+    stage=first-open
+    open_and_check ready
+    stage=force-stop
+    timeout 10 adb shell am force-stop "$pkg"
+    if adb shell pidof "$pkg"; then
+        echo 'TG Cloud process is still running after force-stop' >&2
+        exit 1
+    fi
+    stage=process-reopen
+    open_and_check ready
+    echo '::notice title=API 26 startup::Install, first launch, and process reopen reached the ready SQLite and empty queue states'
+    {
+        echo '# F4 Android API 26 startup smoke'
+        printf -- '- Run: %s/%s/actions/runs/%s\n- Commit: `%s`\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
+        echo '- API 26 x86_64 emulator, debug APK, airplane mode with no default network.'
+        echo '- Install, cold start and start after force-stop displayed ready SQLite and a new empty queue.'
+        echo '- No direct inspection of private SQLite, fixture import, R8, SAF, ARM64 or physical device verification.'
+    } | tee android-startup-report.md >> "$GITHUB_STEP_SUMMARY"
+    exit 0
+fi
 
 db_identity() {
     adb shell run-as "$pkg" test -s databases/offline.db
@@ -252,12 +286,13 @@ echo '::notice title=Android startup smoke::Empty, queued, and review summaries 
 
 locate_picker_node() {
     local name=$1
+    local rotation=${2:-any}
     local attempt
     for attempt in {1..3}; do
         if timeout 5 adb shell rm -f /data/local/tmp/tg-picker.xml &&
             timeout 10 adb shell uiautomator dump /data/local/tmp/tg-picker.xml >/dev/null &&
             timeout 5 adb shell cat /data/local/tmp/tg-picker.xml > "$work/picker.xml" &&
-            python3 ci/android-picker-node.py "$work/picker.xml" "$name" "$pkg"; then
+            python3 ci/android-picker-node.py "$work/picker.xml" "$name" "$pkg" "$rotation"; then
             return 0
         fi
     done
@@ -283,36 +318,57 @@ pick_fixture() {
     fi
 }
 
-# Automating DocumentsUI labels is version-specific; the API 26 slice is
-# intentionally limited to native startup, process reopen, and queue overview.
-if [[ "$api" == 35 ]]; then
-    stage=file-picker-cancel
-    tap_picker_node pick
-    locate_picker_node picker
-    adb shell input keyevent KEYCODE_BACK
-    locate_picker_node cancelled >/dev/null
+stage=file-picker-cancel
+tap_picker_node pick
+locate_picker_node picker
+adb shell input keyevent KEYCODE_BACK
+locate_picker_node cancelled >/dev/null
 
-    stage=file-picker-fixtures
-    printf 'offline probe fixture!!!' > "$work/tgc-probe-small.txt"
-    test "$(stat -c '%s' "$work/tgc-probe-small.txt")" = 24
-    truncate -s $((16 * 1024 * 1024 + 1)) "$work/tgc-probe-large.txt"
-    adb shell mkdir -p /sdcard/Download
-    adb push "$work/tgc-probe-small.txt" /sdcard/Download/tgc-probe-small.txt
-    adb push "$work/tgc-probe-large.txt" /sdcard/Download/tgc-probe-large.txt
-    before_probe=$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)
+stage=file-picker-fixtures
+printf 'offline probe fixture!!!' > "$work/tgc-probe-small.txt"
+test "$(stat -c '%s' "$work/tgc-probe-small.txt")" = 24
+truncate -s $((16 * 1024 * 1024 + 1)) "$work/tgc-probe-large.txt"
+adb shell mkdir -p /sdcard/Download
+adb push "$work/tgc-probe-small.txt" /sdcard/Download/tgc-probe-small.txt
+adb push "$work/tgc-probe-large.txt" /sdcard/Download/tgc-probe-large.txt
+before_probe=$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)
 
-    stage=file-picker-readable
-    pick_fixture small
-    locate_picker_node readable >/dev/null
+stage=file-picker-readable
+pick_fixture small
+locate_picker_node readable >/dev/null
 
-    stage=file-picker-too-large
-    pick_fixture large
-    locate_picker_node too-large >/dev/null
+stage=file-picker-too-large
+pick_fixture large
+locate_picker_node too-large >/dev/null
 
-    stage=file-picker-read-only
-    test "$before_probe" = "$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
-    echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over-limit file, and unchanged offline DB passed'
-fi
+stage=rotate-app-landscape
+# The oversize result belongs to the old Activity. Require the actual landscape
+# UI, a fresh hint, and the same review summary without starting another task.
+original_pid=$(timeout 5 adb shell pidof "$pkg")
+original_db=$(db_identity)
+timeout 5 adb shell cmd window user-rotation lock 1
+check_storage_ui review 1
+locate_picker_node hint 1 >/dev/null
+
+stage=rotate-with-picker-open
+tap_picker_node pick
+locate_picker_node picker 1
+timeout 5 adb shell cmd window user-rotation lock 0
+locate_picker_node picker 0
+timeout 5 adb shell input keyevent KEYCODE_BACK
+locate_picker_node cancelled 0 >/dev/null
+check_storage_ui review 0
+# Prove that the restored Activity accepts another selection after cancellation.
+stage=pick-after-rotation
+pick_fixture small
+locate_picker_node readable 0 >/dev/null
+test "$original_pid" = "$(timeout 5 adb shell pidof "$pkg")"
+test "$original_db" = "$(db_identity)"
+echo '::notice title=Android lifecycle smoke::App and open picker survived rotation; selection and private DB still usable'
+
+stage=file-picker-read-only
+test "$before_probe" = "$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
+echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over-limit file, and unchanged offline DB passed'
 
 {
     echo '# F4 Android startup smoke'
@@ -324,10 +380,7 @@ fi
     echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
     echo '- A directory blocking the database path produced an unavailable state; restoring the original file returned to ready.'
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
-    if [[ "$api" == 35 ]]; then
-        echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
-    else
-        echo '- Platform file picker was not exercised on API 26.'
-    fi
+    echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
+    echo '- Rotation: fresh Activity UI, restored review summary, picker cancellation and repeat selection in the same process and database.'
     echo '- Does not verify ARM64, physical devices, release signing or Telegram.'
 } | tee android-startup-report.md >> "$GITHUB_STEP_SUMMARY"

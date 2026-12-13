@@ -1,0 +1,63 @@
+name: ARM64 Linux host verification
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**', main]
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/arm64-host.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm64-host-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify native host and probe KVM access (no guest boot)
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          test "$(rustc -vV | sed -n 's/^host: //p')" = aarch64-unknown-linux-gnu
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import fcntl
+          import os
+          import shutil
+          from pathlib import Path
+
+          print('## Native Linux ARM64; not an Android runtime test')
+          try:
+              device = os.open('/dev/kvm', os.O_RDWR | os.O_CLOEXEC)
+          except FileNotFoundError:
+              state = 'device absent'
+          except OSError:
+              state = 'device present but cannot be opened by the runner user'
+          else:
+              try:
+                  api = fcntl.ioctl(device, 0xAE00)  # Linux KVM_GET_API_VERSION
+                  state = 'API v12 accessible (guest not tested)' if api == 12 else 'unexpected API version'
+              except OSError:
+                  state = 'device opened but ioctl failed'
+              finally:
+                  os.close(device)
+          print(f'- KVM: {state}')
+          print(f'::notice title=ARM64 host KVM::{state}')
+          sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
+          emulator = shutil.which('emulator') or (sdk and os.access(Path(sdk) / 'emulator/emulator', os.X_OK))
+          sdk_state = 'emulator executable found (not launched)' if emulator else 'no preinstalled emulator executable found'
+          print(f'- Android SDK: {sdk_state}')
+          print(f'::notice title=ARM64 host SDK::{sdk_state}')
+          PY
+      - name: Execute native Rust tests (including offline crash and reopen)
+        run: cargo test --workspace --locked --target aarch64-unknown-linux-gnu
