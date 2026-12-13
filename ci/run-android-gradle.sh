@@ -15,7 +15,8 @@ run_gradle() {
     else
         local codes=("${PIPESTATUS[@]}")
         if (( codes[1] != 0 )); then
-            return "${codes[1]}"
+            # A failed log write must not be mistaken for a Gradle resolution error.
+            return 74
         fi
         return "${codes[0]}"
     fi
@@ -37,9 +38,13 @@ if [[ "$first_status" == 1 ]] &&
     else
         final_status=$?
     fi
-    python3 ci/gradle-diagnostic.py "$log.retry"
+    if [[ "$final_status" != 74 ]]; then
+        python3 ci/gradle-diagnostic.py "$log.retry"
+    fi
     exit "$final_status"
 fi
 
-python3 ci/gradle-diagnostic.py "$log"
+if [[ "$first_status" != 74 ]]; then
+    python3 ci/gradle-diagnostic.py "$log"
+fi
 exit "$first_status"

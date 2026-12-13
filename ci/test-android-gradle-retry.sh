@@ -47,4 +47,10 @@ verify unrelated 1 1
 verify retry-success 0 2
 verify retry-still-missing 1 2
 verify retry-compiler 7 2
+status=0
+: > "$CALLS"
+MODE=retry-success bash ci/run-android-gradle.sh "$work/gradle" "$work/missing/log" \
+    --project-dir android :app:assembleDebug > "$work/log-failed.out" 2>&1 || status=$?
+test "$status" = 74
+test "$(wc -l < "$CALLS")" = 1
 echo 'Gradle retry fixture passed'
