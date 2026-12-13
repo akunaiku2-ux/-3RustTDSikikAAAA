@@ -257,26 +257,35 @@ fn reconcile_part_requires_exact_proof_and_keeps_wait_durable()
     );
     assert!(queue.claim(4, 10)?.is_none());
     store.inspection_refusal = Some(StoreError::FloodWait(required(NonZeroU64::new(10))?));
+    let inspect_started = Cell::new(false);
     assert_eq!(
-        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 5)?,
+        queue.reconcile_upload(FIRST, id, &plan, &mut store, || {
+            if inspect_started.replace(true) {
+                assert!(matches!(
+                    Queue::open(&path).and_then(|mut observer| observer.claim(6, 10)),
+                    Ok(None)
+                ));
+            }
+            5
+        })?,
         RecoveryStep::Waiting
     );
     drop(queue);
     let mut queue = Queue::open(&path)?;
     assert_eq!(
-        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 14)?,
+        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 15)?,
         RecoveryStep::Waiting
     );
     assert_eq!(store.inspected, 2);
     store.parts.insert((target, 0), b"ab".to_vec());
     assert_eq!(
-        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 15)?,
+        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 16)?,
         RecoveryStep::PartRecovered
     );
-    let lease = required(queue.claim(16, 10)?)?;
+    let lease = required(queue.claim(17, 10)?)?;
     assert_eq!(lease.job().confirmed_parts, 1);
     assert_eq!(
-        queue.upload_step(&lease, &plan, &mut Cursor::new(b"abcd"), &mut store, || 17)?,
+        queue.upload_step(&lease, &plan, &mut Cursor::new(b"abcd"), &mut store, || 18)?,
         UploadStep::PartConfirmed
     );
     assert_eq!(store.calls, [1]);

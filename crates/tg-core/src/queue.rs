@@ -246,20 +246,15 @@ impl Queue {
     /// Slot and deadline are committed together, so another account cannot bypass the wait.
     pub fn flood_wait(&mut self, lease: &Lease, now: i64, seconds: i64) -> Result<(), QueueError> {
         self.check_owner(lease)?;
-        if now < 0 || seconds <= 0 {
-            return Err(QueueError::InvalidInput);
-        }
-        let until = now.saturating_add(seconds);
-        let (tx, _) = self.at_time(now)?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        record_refusal_hold(&tx, now, seconds)?;
         // Persist the provider wait even if the lease expired during the call.
         tx.execute(
             "UPDATE jobs SET state=?1, lease_until=NULL
              WHERE id=?2 AND generation=?3 AND state IN (?4, ?5)",
             params![READY, lease.job.id, lease.generation, RUNNING, REVIEW],
-        )?;
-        tx.execute(
-            "UPDATE gate SET cooldown_until=MAX(cooldown_until, ?1) WHERE singleton=1",
-            [until],
         )?;
         tx.commit()?;
         Ok(())
@@ -291,6 +286,24 @@ impl Queue {
         tx.execute("UPDATE gate SET last_clock=?1 WHERE singleton=1", [now])?;
         Ok((tx, cooldown))
     }
+}
+
+/// Provider refusals are evidence even if another connection advanced the clock
+/// after this response was sampled. Start the full hold no earlier than that clock;
+/// ordinary claims and result transitions still reject a regressing clock.
+fn record_refusal_hold(tx: &Transaction<'_>, now: i64, seconds: i64) -> Result<(), QueueError> {
+    if now < 0 || seconds <= 0 {
+        return Err(QueueError::InvalidInput);
+    }
+    let previous = tx.query_row("SELECT last_clock FROM gate WHERE singleton=1", [], |row| {
+        row.get::<_, i64>(0)
+    })?;
+    let observed = now.max(previous);
+    let until = observed.saturating_add(seconds);
+    require_one(tx.execute(
+        "UPDATE gate SET last_clock=?1, cooldown_until=MAX(cooldown_until, ?2) WHERE singleton=1",
+        params![observed, until],
+    )?)
 }
 
 fn job_state(state: i64, blocked: bool) -> Result<JobState, QueueError> {

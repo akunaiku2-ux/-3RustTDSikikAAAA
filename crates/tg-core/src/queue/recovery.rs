@@ -1,6 +1,6 @@
-use super::{DONE, Queue, QueueError, READY, REVIEW, require_one};
+use super::{DONE, Queue, QueueError, READY, REVIEW, record_refusal_hold, require_one};
 use crate::{PartStore, Space, StoreError, TransferError, UploadPlan, UploadTarget};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum RecoveryStep {
@@ -113,12 +113,10 @@ impl Queue {
     }
 
     fn hold_recovery(&mut self, now: i64, seconds: u64) -> Result<(), QueueError> {
-        let (tx, _) = self.at_time(now)?;
-        let until = now.saturating_add(i64::try_from(seconds).unwrap_or(i64::MAX));
-        tx.execute(
-            "UPDATE gate SET cooldown_until=MAX(cooldown_until, ?1) WHERE singleton=1",
-            [until],
-        )?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        record_refusal_hold(&tx, now, i64::try_from(seconds).unwrap_or(i64::MAX))?;
         tx.commit()?;
         Ok(())
     }
