@@ -153,6 +153,8 @@ unavailable = ("Could not open local storage.", "Penyimpanan lokal tidak dapat d
 summary = {
     "ready": ("Offline queue: no jobs yet.", "Antrean offline: belum ada pekerjaan."),
     "queued": ("Offline queue: jobs waiting.", "Antrean offline: ada pekerjaan menunggu."),
+    "previously-active": ("Offline queue: a job was last recorded as active.",
+                          "Antrean offline: satu pekerjaan terakhir tercatat aktif."),
     "review": ("Offline queue: a transfer needs review.", "Antrean offline: transfer perlu ditinjau."),
 }
 if mode == "unavailable":
@@ -278,6 +280,25 @@ for mode in ("queued", "review"):
     finally:
         db.close()
 PY
+stage=legacy-v8-fixture-create
+python3 ci/android-v8-fixture.py create "$work/legacy-v8.sqlite"
+stage=legacy-v8-fixture-import
+# The app is stopped and has no WAL. This overwrites only this run's test fixture.
+timeout 10 adb shell -T "run-as $pkg tee databases/offline.db" < "$work/legacy-v8.sqlite" >/dev/null
+legacy_inode=$(db_identity)
+stage=legacy-v8-first-open
+open_and_check previously-active
+stage=legacy-v9-reopen
+adb shell am force-stop "$pkg"
+open_and_check previously-active
+test "$(db_identity)" = "$legacy_inode"
+stage=legacy-v9-verify
+adb shell am force-stop "$pkg"
+adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+adb exec-out run-as "$pkg" cat databases/offline.db > "$work/migrated-v9.sqlite"
+python3 ci/android-v8-fixture.py verify "$work/migrated-v9.sqlite"
+echo '::notice title=Android SQLite migration::v8 job, checkpoint, lease and cooldown preserved on v9 startup and reopen'
+
 for mode in queued review; do
     stage="fixture-import-$mode"
     adb shell am force-stop "$pkg"
@@ -384,6 +405,7 @@ echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over
     fi
     echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
     echo '- A directory blocking the database path produced an unavailable state; restoring the original file returned to ready.'
+    echo '- Migrated synthetic v8 SQLite to v9 and reopened: the prior job, checkpoint, lease and cooldown were preserved; no dispatch guard was added.'
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
     echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
     echo '- Rotation: fresh Activity UI, restored review summary, picker cancellation and repeat selection in the same process and database.'
