@@ -10,3 +10,5 @@
 `58b2deb` introduced the debug-only x86_64 variant, keeping the ARM64 verifier unchanged. First emulator run `49082828620` failed in teardown while removing the temporary AVD. `8dc904c` waits for emulator shutdown and preserves the assertion exit status. The [re-run on the new commit](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49083341718) passed startup and process reopen, with report artifact `16663057772`.
 
 On the same commit, [CI 49083341702](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49083341702) passed Rust fmt/Clippy/tests/build and ARM64 APK verification. Artifact `16663126830`: APK 4,424,024 B, Rust 2,702,016 B, JNA 176,520 B; no ARM64 runtime proof.
+
+`5f23b64` [push 49084951623](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49084951623) and [PR 49084957720](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49084957720) passed host and APK checks. Push artifact `16663938343`: APK 4,424,960 B, Rust 2,702,952 B, JNA 176,520 B. This confirms packaging the v6 schema, not native ARM64 execution.

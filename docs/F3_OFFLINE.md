@@ -1,6 +1,6 @@
 # F3 / M1 — irisan offline
 
-[#6](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/6) dan [PR #7](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/7), [draft PR #10](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/10). Tidak ada sesi jaringan, kredensial, atau implementasi palsu yang digunakan oleh APK produksi. `FakeStore` hanya ada di tes Rust.
+[#6](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/6) dan [PR #7](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/7), [PR #10](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/10). Tidak ada sesi jaringan, kredensial, atau implementasi palsu yang digunakan oleh APK produksi. `FakeStore` hanya ada di tes Rust.
 
 ## Kontrak
 
@@ -17,3 +17,5 @@ Urutan lanjutan: [snapshot sumber privat](F3_SOURCE_SNAPSHOT_PLAN.md) → worker
 [HASIL-CI] Commit `b7f54f9`: [push 49079603524](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079603524), [PR 49079607303](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079607303), keduanya **success**. `tg-cloud-arm64-v8a-debug` ID `16662000498`, `ci-report` ID `16661457676`. Sepuluh tes host, cross-build dan verifikasi debug arm64/ELF+ZIP 16 KiB. Startup aplikasi **bukan** tes API Rust; binding belum aktif.
 
 [HASIL-CI] `8dc904c` [49083341702](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49083341702): Rust fmt/Clippy/tests/build lulus, termasuk status lintas akun/ruang, pagination, reopen, dan migrasi v4→v5 dengan job lama. G-F3 masih terbuka.
+
+[HASIL-CI] `5f23b64`: [push 49084951623](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49084951623), [PR 49084957720](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49084957720), keduanya lulus Rust fmt/Clippy/tes/build dan pengecekan APK ARM64. Tes merekonstruksi manifest sesudah reopen, melanjutkan ordinal yang belum terkonfirmasi, merekonsiliasi publikasi kosong, menolak format/sidik rusak, dan menjaga kompatibilitas fingerprint-only v5. Ini bukti rencana, bukan pemulihan file sumber; snapshot privat dan worker tetap terbuka. Pemilik menggabungkan [PR #10](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/10) dan [PR #11](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/11); bukti ini merujuk revisi koreksi di #11.
