@@ -5,6 +5,7 @@ use std::path::Path;
 
 /// Reserved headroom below the provisional 2 GB remote object ceiling.
 pub const DEFAULT_PART_BYTES: u64 = 1_900_000_000;
+pub(crate) const MAX_PARTS: usize = 32_768;
 pub(crate) const BUFFER_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +63,9 @@ impl From<io::Error> for DownloadError {
 
 impl Manifest {
     pub fn v1(parts: Vec<Part>, bytes: u64) -> Result<Self, DownloadError> {
+        if parts.len() > MAX_PARTS {
+            return Err(DownloadError::InvalidManifest);
+        }
         let sum = parts.iter().try_fold(0_u64, |sum, part| {
             if part.bytes == 0 || part.bytes > DEFAULT_PART_BYTES {
                 return None;

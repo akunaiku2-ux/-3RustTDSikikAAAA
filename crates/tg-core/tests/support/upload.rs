@@ -1083,3 +1083,46 @@ fn reference_pages_count_missing_and_nonregular_without_reading_file_bytes()
     assert!(not_regular.is_dir());
     Ok(())
 }
+
+#[test]
+fn part_count_limit_probes_one_byte_and_leaves_no_partial_snapshot()
+-> Result<(), Box<dyn std::error::Error>> {
+    const CAP: usize = 32_768 * 4;
+    let data = vec![42; CAP + 4];
+    let part_bytes = required(NonZeroU64::new(4))?;
+    let exact = UploadPlan::scan(&data[..CAP], part_bytes)?;
+    assert_eq!(exact.manifest().parts().len(), 32_768);
+    let mut source = Cursor::new(&data);
+    assert!(matches!(
+        UploadPlan::scan(&mut source, part_bytes),
+        Err(TransferError::InvalidPlan)
+    ));
+    assert_eq!(source.position(), CAP as u64 + 1);
+    let template = exact.manifest().parts()[0];
+    assert!(matches!(
+        Manifest::v1(vec![template; 32_769], CAP as u64 + 4),
+        Err(tg_core::DownloadError::InvalidManifest)
+    ));
+    let scratch = Scratch::create()?;
+    let queue = Queue::open(&scratch.path().join("queue.db"))?;
+    let root = scratch.path().join("snapshots");
+    source.set_position(0);
+    assert!(matches!(
+        queue.enqueue_snapshot_upload(
+            &root,
+            FIRST,
+            1,
+            &mut source,
+            SnapshotPolicy {
+                part_bytes,
+                max_bytes: u64::MAX,
+            },
+            || true,
+        ),
+        Err(TransferError::Source(error)) if error.kind() == io::ErrorKind::FileTooLarge
+    ));
+    assert_eq!(source.position(), CAP as u64 + 1);
+    assert!(queue.list_jobs(FIRST, 0)?.is_empty());
+    assert_eq!(fs::read_dir(root.join("1/2"))?.count(), 0);
+    Ok(())
+}

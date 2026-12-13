@@ -1,6 +1,7 @@
 mod audit;
 
 use super::{Lease, Queue, QueueError, READY, RUNNING, Space, UploadStep, require_one};
+use crate::manifest::MAX_PARTS;
 use crate::transfer::CheckedPart;
 use crate::{Manifest, PartStore, TransferError, UploadPlan};
 pub use audit::{SnapshotAudit, SnapshotReferencePage};
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 pub struct SnapshotPolicy {
     pub part_bytes: NonZeroU64,
     /// Hard limit on bytes copied for this snapshot, not an aggregate cache quota.
+    /// The manifest part limit can lower the effective cap.
     pub max_bytes: u64,
 }
 
@@ -91,7 +93,9 @@ impl Queue {
             StagingReader {
                 source,
                 file: &mut file,
-                remaining: policy.max_bytes,
+                remaining: policy
+                    .max_bytes
+                    .min(policy.part_bytes.get().saturating_mul(MAX_PARTS as u64)),
                 keep_going: &mut keep_going,
             },
             policy.part_bytes,

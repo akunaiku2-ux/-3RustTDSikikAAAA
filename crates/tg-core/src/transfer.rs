@@ -1,12 +1,10 @@
 mod encoding;
 
-use crate::manifest::BUFFER_BYTES;
+use crate::manifest::{BUFFER_BYTES, MAX_PARTS};
 use crate::{DEFAULT_PART_BYTES, Manifest, Part, QueueError, Space};
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};
 use std::num::NonZeroU64;
-
-const MAX_PARTS: usize = 32_768;
 
 #[derive(Debug)]
 pub struct UploadPlan {
@@ -126,6 +124,13 @@ impl UploadPlan {
         let mut buffer = vec![0; BUFFER_BYTES];
         let mut total = 0_u64;
         loop {
+            if parts.len() == MAX_PARTS {
+                // Only probe for EOF; never read or hash another full part.
+                if source.read(&mut buffer[..1])? == 0 {
+                    break;
+                }
+                return Err(TransferError::InvalidPlan);
+            }
             let mut slice = source.by_ref().take(part_bytes.get());
             let mut hash = Sha256::new();
             let mut bytes = 0_u64;
@@ -139,9 +144,6 @@ impl UploadPlan {
             }
             if bytes == 0 {
                 break;
-            }
-            if parts.len() == MAX_PARTS {
-                return Err(TransferError::InvalidPlan);
             }
             let sha256: [u8; 32] = hash.finalize().into();
             total = total.checked_add(bytes).ok_or(TransferError::InvalidPlan)?;
