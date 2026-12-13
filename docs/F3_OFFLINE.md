@@ -14,7 +14,9 @@
 
 - [Snapshot sumber privat](F3_SOURCE_SNAPSHOT_PLAN.md) menyalin stream dengan batas byte dan cancel kooperatif. V7 mematok rujukan snapshot dan manifest saat enqueue; worker langkah-tunggal dapat melanjutkan dari snapshot dengan lease yang masih valid. Tidak ada penghapusan orphan otomatis atau worker aktif di Android.
 
-Urutan lanjutan: status perbaikan sumber dan worker offline → layar antrean dan uji Android → transfer Telegram hanya setelah [kepatuhan](COMPLIANCE.md) dipenuhi. Tidak ada klaim gate F3, runtime ponsel, parity, maupun APK rilis dari fixture ini.
+- V8 membedakan `SourceBlocked` sebelum I/O dari hasil store yang ambigu. Kegagalan file lokal tidak mengubah checkpoint/cooldown atau menahan dispatch job lain; requeue perlu perbaikan sumber yang tervalidasi dan scope yang sama. Penanda durabel pada lease mencegah pengiriman ulang ketika pencatatan hasil setelah I/O gagal.
+
+Urutan lanjutan: adapter perbaikan sumber dan worker offline → layar antrean dan uji Android → transfer Telegram hanya setelah [kepatuhan](COMPLIANCE.md) dipenuhi. Tidak ada klaim gate F3, runtime ponsel, parity, maupun APK rilis dari fixture ini.
 
 [HASIL-CI] Commit `b7f54f9`: [push 49079603524](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079603524), [PR 49079607303](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079607303), keduanya **success**. `tg-cloud-arm64-v8a-debug` ID `16662000498`, `ci-report` ID `16661457676`. Sepuluh tes host, cross-build dan verifikasi debug arm64/ELF+ZIP 16 KiB. Startup aplikasi **bukan** tes API Rust; binding belum aktif.
 
