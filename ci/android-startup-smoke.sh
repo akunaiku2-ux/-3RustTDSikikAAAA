@@ -21,8 +21,23 @@ case "$variant" in
 esac
 work=$(mktemp -d)
 serial="emulator-$port"
+avd_name="tg-startup-${work##*.}"
 emulator_pid=
 stage=apk-input
+
+avd_is_owned() {
+    local response name
+    response=$(timeout 5 adb -s "$serial" emu avd name) || return 1
+    name=${response%%$'\n'*}
+    [[ "${name%$'\r'}" == "$avd_name" ]]
+}
+
+assert_offline() {
+    [[ $(timeout 5 adb shell settings get global airplane_mode_on) == 1 ]] || return 1
+    timeout 5 adb shell dumpsys connectivity > "$work/connectivity" || return 1
+    grep -Eq '^[[:space:]]*Active default network: none[[:space:]]*$' "$work/connectivity"
+}
+
 cleanup() {
     # Do not let teardown hide the assertion that failed. Wait for the emulator to
     # stop writing the AVD before removing its build-runner-only directory.
@@ -33,7 +48,12 @@ cleanup() {
         printf 'Offline AVD checkpoint: `%s` failed with status `%s`.\n' "$stage" "$result" >> "$GITHUB_STEP_SUMMARY"
     fi
     if [[ -n "$emulator_pid" ]]; then
-        timeout 10 adb -s "$serial" emu kill >/dev/null 2>&1 || true
+        # Never send shutdown to a pre-existing device that owns the port.
+        if avd_is_owned 2>/dev/null; then
+            timeout 10 adb -s "$serial" emu kill >/dev/null 2>&1 || true
+        else
+            kill -TERM "$emulator_pid" 2>/dev/null || true
+        fi
         for _ in {1..10}; do
             kill -0 "$emulator_pid" 2>/dev/null || break
             sleep 1
@@ -51,7 +71,11 @@ trap 'printf "::error title=Android startup smoke::Stage %s failed (line %s, exi
 apk_sha256=$(sha256sum -- "$apk" | cut -d' ' -f1)
 unzip -Z1 "$apk" | awk '/^lib\// && !/\/$/' | sort > "$work/libs"
 diff -u <(printf '%s\n' lib/x86_64/libjnidispatch.so lib/x86_64/libtg_core.so) "$work/libs"
-"$ANDROID_HOME/build-tools/37.0.0/aapt2" dump permissions "$apk" > "$work/permissions"
+aapt="$ANDROID_HOME/build-tools/37.0.0/aapt2"
+"$aapt" dump badging "$apk" > "$work/badging"
+grep -Fq "package: name='$pkg' " "$work/badging"
+grep -Fxq 'application-debuggable' "$work/badging"
+"$aapt" dump permissions "$apk" > "$work/permissions"
 if grep -Fq 'android.permission.INTERNET' "$work/permissions"; then
     echo 'Startup smoke must use an APK without Internet permission' >&2
     exit 1
@@ -67,10 +91,15 @@ stage=emulator-avd
 emulator -accel-check
 export ANDROID_AVD_HOME="$work/avd"
 mkdir "$ANDROID_AVD_HOME"
-echo no | avdmanager create avd --name tg-startup --package "$image" --force
+devices=$(timeout 10 adb devices)
+if grep -Eq "^$serial[[:space:]]" <<< "$devices"; then
+    echo 'Refusing to reuse an AVD port already registered with ADB' >&2
+    exit 1
+fi
+echo no | avdmanager create avd --name "$avd_name" --package "$image"
 
 stage=boot
-emulator -avd tg-startup -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot -accel on \
+emulator -avd "$avd_name" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot -accel on \
     -gpu swiftshader_indirect > "$work/emulator.log" 2>&1 &
 emulator_pid=$!
 export ANDROID_SERIAL="$serial"
@@ -78,6 +107,7 @@ if ! timeout 180 bash -c 'adb wait-for-device && until [[ $(adb shell getprop sy
     tail -30 "$work/emulator.log"
     false
 fi
+avd_is_owned
 test "$(adb shell getprop ro.product.cpu.abi)" = x86_64
 test "$(adb shell getprop ro.build.version.sdk)" = "$api"
 adb shell input keyevent KEYCODE_WAKEUP
@@ -103,9 +133,7 @@ if [[ "$api" == 26 ]]; then
     stage=offline-verify
     disconnected=false
     for _ in {1..10}; do
-        if [[ $(timeout 5 adb shell settings get global airplane_mode_on) == 1 ]] &&
-            timeout 5 adb shell dumpsys connectivity > "$work/connectivity" &&
-            grep -Eq '^[[:space:]]*Active default network: none[[:space:]]*$' "$work/connectivity"; then
+        if assert_offline; then
             disconnected=true
             break
         fi
@@ -120,6 +148,7 @@ else
     test "$(adb shell settings get global airplane_mode_on)" = 1
 fi
 stage=install-offline
+avd_is_owned
 if adb shell pm list packages "$pkg" | grep -Fxq "package:$pkg"; then
     echo 'Expected a fresh emulator without TG Cloud installed' >&2
     exit 1
@@ -374,6 +403,28 @@ stage=file-picker-read-only
 test "$before_probe" = "$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
 echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over-limit file, and unchanged offline DB passed'
 
+# Exercise Android's install-in-place path only on this run's disposable AVD.
+# The same signed APK is used twice, so this is not a cross-version migration.
+stage=offline-replace-install
+avd_is_owned
+assert_offline
+timeout 10 adb shell am force-stop "$pkg"
+timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+before_replace=$(db_identity)
+before_replace_sha=$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)
+test "$apk_sha256" = "$(sha256sum -- "$apk" | cut -d' ' -f1)"
+timeout 60 adb -s "$serial" install -r "$apk"
+
+stage=offline-replace-launch
+assert_offline
+open_and_check review
+locate_picker_node hint >/dev/null
+timeout 10 adb shell am force-stop "$pkg"
+test "$before_replace" = "$(db_identity)"
+timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+test "$before_replace_sha" = "$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
+echo '::notice title=Android replace install::Same signed APK replaced in place; private SQLite and review summary retained'
+
 {
     echo '# F4 Android startup smoke'
     printf -- '- Run: %s/%s/actions/runs/%s\n- Commit: `%s`\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
@@ -388,5 +439,6 @@ echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
     echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
     echo '- Rotation: fresh Activity UI, restored review summary, picker cancellation and repeat selection in the same process and database.'
-    echo '- Does not verify ARM64, physical devices, release signing or Telegram.'
+    echo '- Same signed APK installed in place without uninstalling: SQLite identity, bytes and review summary retained, transient picker result reset.'
+    echo '- Does not verify cross-version APK upgrades, ARM64, physical devices, release signing or Telegram.'
 } | tee "$report" >> "$GITHUB_STEP_SUMMARY"

@@ -57,7 +57,7 @@ jobs:
         id: api26
         if: matrix.variant == 'debug'
         run: bash ci/android-startup-smoke.sh "$SMOKE_APK" "$SMOKE_VARIANT" 26 android-startup-report-api26.md
-      - name: API 35 offline startup, file picker, and rotation
+      - name: API 35 offline startup, picker, rotation, and in-place install
         id: api35
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash ci/android-startup-smoke.sh "$SMOKE_APK" "$SMOKE_VARIANT" 35 android-startup-report-api35.md
