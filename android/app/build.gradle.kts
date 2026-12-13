@@ -4,6 +4,8 @@ plugins {
 
 val buildAbi = providers.environmentVariable("TG_ANDROID_TEST_ABI").orElse("arm64-v8a").get()
 require(buildAbi == "arm64-v8a" || buildAbi == "x86_64")
+val minifiedSmoke = providers.environmentVariable("TG_ANDROID_MINIFIED_SMOKE").orElse("0").get()
+require(minifiedSmoke == "0" || (minifiedSmoke == "1" && buildAbi == "x86_64"))
 
 android {
     namespace = "app.tgcloud.drive"
@@ -23,6 +25,18 @@ android {
     buildTypes.named("release") {
         isMinifyEnabled = true
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "bridge.pro")
+    }
+
+    if (minifiedSmoke == "1") {
+        buildTypes.create("minifiedSmoke") {
+            initWith(buildTypes.getByName("debug"))
+            // Separate package and debug signing: never an update or release artifact.
+            applicationIdSuffix = ".smoke"
+            isMinifyEnabled = true
+            isShrinkResources = true
+            matchingFallbacks += "debug"
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "bridge.pro")
+        }
     }
 
     sourceSets.named("main") {

@@ -13,6 +13,12 @@ case "$abi" in
     x86_64) target=x86_64-linux-android; target_env=X86_64_LINUX_ANDROID ;;
     *) echo 'Unsupported Android build ABI' >&2; exit 2 ;;
 esac
+tasks=(:app:assembleDebug :app:lintDebug :app:testDebugUnitTest)
+case "${TG_ANDROID_MINIFIED_SMOKE:-0}" in
+    0) ;;
+    1) [[ "$abi" == x86_64 ]]; tasks=(:app:assembleMinifiedSmoke) ;;
+    *) echo 'Unsupported Android smoke build mode' >&2; exit 2 ;;
+esac
 linker="$ndk/$target"26-clang
 target_key=${target//-/_}
 export "CARGO_TARGET_${target_env}_LINKER=$linker"
@@ -58,8 +64,17 @@ unzip -q "$archive" -d "$work"
 stage=gradle
 log="$work/gradle.log"
 if ! "$work/gradle-$version/bin/gradle" --console=plain --no-daemon --project-dir android \
-    :app:assembleDebug :app:lintDebug :app:testDebugUnitTest 2>&1 | tee "$log"; then
+    "${tasks[@]}" 2>&1 | tee "$log"; then
     # This job has no secret inputs. Keep the exception summary short and strip locators/tokens.
     python3 ci/gradle-diagnostic.py "$log"
     false
+fi
+
+if [[ ${TG_ANDROID_MINIFIED_SMOKE:-0} == 1 ]]; then
+    stage=verify-minified-variant
+    mapping=android/app/build/outputs/mapping/minifiedSmoke/mapping.txt
+    test -s "$mapping"
+    # Confirm R8 transformed app code while keeping the direct JNA entry point.
+    grep -Eq '^app\.tgcloud\.drive\..* -> [a-z][a-z0-9.]*:$' "$mapping"
+    grep -Fxq 'uniffi.tg_core.UniffiLib -> uniffi.tg_core.UniffiLib:' "$mapping"
 fi

@@ -3,7 +3,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-path, mode = sys.argv[1:]
+path, mode, package = sys.argv[1:]
 selectors = {
     "pick": ("app", {"Check a local file", "Periksa file lokal"}),
     "picker": ("documents", set()),
@@ -20,7 +20,7 @@ selectors = {
 source, labels = selectors[mode]
 root = ET.parse(path).getroot()
 packages = {
-    "app": {"app.tgcloud.drive"},
+    "app": {package},
     "documents": {"com.android.documentsui", "com.google.android.documentsui"},
 }[source]
 nodes = [node for node in root.iter("node") if node.get("package") in packages]

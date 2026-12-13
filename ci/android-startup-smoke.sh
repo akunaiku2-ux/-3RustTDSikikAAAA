@@ -8,6 +8,12 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME
 work=$(mktemp -d)
 serial=emulator-5554
 pkg=app.tgcloud.drive
+variant=${2:-debug}
+case "$variant" in
+    debug) ;;
+    minifiedSmoke) pkg+=.smoke ;;
+    *) echo 'Unsupported startup smoke variant' >&2; exit 2 ;;
+esac
 emulator_pid=
 stage=apk-input
 cleanup() {
@@ -83,20 +89,20 @@ adb shell run-as "$pkg" test ! -e databases/offline.db
 
 open_and_check() {
     local expected=$1
-    timeout 30 adb shell am start -W -n "$pkg/.MainActivity"
+    timeout 30 adb shell am start -W -n "$pkg/app.tgcloud.drive.MainActivity"
     local attempt
     for attempt in {1..6}; do
         if timeout 5 adb shell rm -f /data/local/tmp/tg-startup.xml &&
             timeout 10 adb shell uiautomator dump /data/local/tmp/tg-startup.xml >/dev/null &&
             timeout 5 adb shell cat /data/local/tmp/tg-startup.xml > "$work/ui.xml" &&
-            python3 - "$work/ui.xml" "$expected" <<'PY'
+            python3 - "$work/ui.xml" "$expected" "$pkg" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
 
 root = ET.parse(sys.argv[1]).getroot()
 mode = sys.argv[2]
 texts = [node.get("text", "") for node in root.iter("node")
-         if node.get("package") == "app.tgcloud.drive"]
+         if node.get("package") == sys.argv[3]]
 ready = ("Local storage ready.", "Penyimpanan lokal siap.")
 unavailable = ("Could not open local storage.", "Penyimpanan lokal tidak dapat dibuka.")
 summary = {
@@ -214,7 +220,7 @@ locate_picker_node() {
         if timeout 5 adb shell rm -f /data/local/tmp/tg-picker.xml &&
             timeout 10 adb shell uiautomator dump /data/local/tmp/tg-picker.xml >/dev/null &&
             timeout 5 adb shell cat /data/local/tmp/tg-picker.xml > "$work/picker.xml" &&
-            python3 ci/android-picker-node.py "$work/picker.xml" "$name"; then
+            python3 ci/android-picker-node.py "$work/picker.xml" "$name" "$pkg"; then
             return 0
         fi
     done
@@ -270,10 +276,13 @@ echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over
 {
     echo '# F4 Android startup smoke'
     printf -- '- Run: %s/%s/actions/runs/%s\n- Commit: `%s`\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
-    echo '- API 35 x86_64 emulator, airplane mode, debug APK built from app sources; no Internet permission.'
+    printf -- '- API 35 x86_64 emulator, airplane mode, `%s` APK (`%s`), debug signing; no Internet permission.\n' "$variant" "$pkg"
+    if [[ "$variant" == minifiedSmoke ]]; then
+        echo '- R8 code minification and resource shrinking on the test-only variant; not a release APK.'
+    fi
     echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
     echo '- A directory blocking the database path produced an unavailable state; restoring the original file returned to ready.'
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
     echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
-    echo '- Does not verify ARM64, physical devices, API 26, R8 or Telegram.'
+    echo '- Does not verify ARM64, physical devices, API 26, release signing or Telegram.'
 } | tee android-startup-report.md >> "$GITHUB_STEP_SUMMARY"
