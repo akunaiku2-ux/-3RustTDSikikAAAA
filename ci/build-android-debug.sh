@@ -36,15 +36,7 @@ stage=gradle
 log="$work/gradle.log"
 if ! "$work/gradle-$version/bin/gradle" --console=plain --no-daemon --project-dir android \
     :app:assembleDebug :app:lintDebug :app:testDebugUnitTest 2>&1 | tee "$log"; then
-    # Mirror only recognized diagnostics to API-readable annotations, never the raw log.
-    for pattern in 'Failed to find target with hash string' 'Failed to find Build Tools revision' \
-        'could not resolve plugin artifact' 'Could not resolve all files' 'Lint found' \
-        'Script compilation' 'Compilation error' 'Android resource linking failed' 'SDK location not found' \
-        'Minimum supported Gradle version' 'Could not find method' 'Licenses have not been accepted'; do
-        if grep -Fqi "$pattern" "$log"; then
-            printf '::error title=Gradle diagnostic::%s\n' "$pattern"
-        fi
-    done
-    grep -Eo 'Task :app:[a-zA-Z0-9]+ FAILED' "$log" | sort -u | sed 's/^/::error title=Gradle task::/'
+    # This job has no secret inputs. Keep the exception summary short and strip locators/tokens.
+    python3 ci/gradle-diagnostic.py "$log"
     false
 fi

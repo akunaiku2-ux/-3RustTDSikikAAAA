@@ -5,3 +5,6 @@
 F1 belum dimulai sebagai fase implementasi: SHA, pohon, dan file lisensi rujukan diperiksa sebagai inventaris pendahuluan F0. Catatan ada di `rea/COVERAGE.md` dan `LICENSE-NOTES.md`. Berikutnya: verifikasi GitHub Actions lalu lengkapi REA, sintesis, dan token desain awal. Integrasi Telegram tetap nonaktif (lihat `COMPLIANCE.md`).
 
 Pelacakan: [issue #1](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/1), [draft PR #2](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/2).
+
+- [HASIL-CI] `c835aee22d541fc44b5917ce5edb16cac5ece755`, [run 49072173701](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072173701): **failure**; `ci-report` ada, APK tidak ada. Anotasi menempatkan kegagalan di Gradle setelah cross-build Rust dan verifikasi distribusi Gradle; penyebab belum diketahui.
+- [HASIL-CI] SHA yang sama, [run 49072173756](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072173756): **success**, `reference-inventory` terbit. Metadata artefak dapat diakses; unduh konten ke sandbox gagal, jadi LOC CI belum disalin ke laporan.

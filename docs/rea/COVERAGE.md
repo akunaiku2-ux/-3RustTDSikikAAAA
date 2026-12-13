@@ -12,3 +12,5 @@
 | [DrKLO/Telegram](https://github.com/DrKLO/Telegram/tree/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7) | `TMessagesProj/`, `TMessagesProj_App/`, `build.gradle`; Java/C++ | Pohon dan `LICENSE`; referensi desain saja |
 
 Belum diverifikasi: jalur kode kritis, isu/PR tiap referensi, dependensi dan LOC CI, token/motion UI, serta hipotesis README. Workflow inventaris manual mengeluarkan metadata pohon, hits TODO/FIXME, LOC fisik (termasuk komentar/vendor untuk ekstensi yang dihitung), dan hash file lisensi, bukan sumber. Status dispatch/artefak ada di `../STATUS.md`.
+
+[HASIL-CI] [Run 49072173756](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072173756), `c835aee22d541fc44b5917ce5edb16cac5ece755`, **success**, artefak `reference-inventory` terdaftar. File artefak belum dapat diunduh dari sandbox; hasil per referensi belum diperiksa di artefak.
