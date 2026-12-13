@@ -124,6 +124,17 @@ impl Queue {
         store: &mut impl PartStore,
         clock: impl Fn() -> i64,
     ) -> Result<UploadStep, TransferError> {
+        self.snapshot_upload_step_cancellable(root, lease, store, clock, || true)
+    }
+
+    pub(super) fn snapshot_upload_step_cancellable(
+        &mut self,
+        root: &Path,
+        lease: &Lease,
+        store: &mut impl PartStore,
+        clock: impl Fn() -> i64,
+        mut keep_going: impl FnMut() -> bool,
+    ) -> Result<UploadStep, TransferError> {
         self.check_owner(lease)?;
         let job = lease.job();
         let key = lease
@@ -135,7 +146,11 @@ impl Queue {
             .ok_or(QueueError::CorruptState)?;
         self.check_upload(lease, &plan, clock())?;
         let path = snapshot_path(root, job.space, key)?;
-        let mut file = match verify_source(&path, &plan, job.confirmed_parts) {
+        let mut file = match verify_source(&path, &plan, job.confirmed_parts, &mut keep_going) {
+            Err(TransferError::Cancelled) => {
+                self.release_snapshot_claim(lease, clock())?;
+                return Err(TransferError::Cancelled);
+            }
             Ok(file) => file,
             Err(error @ (TransferError::Source(_) | TransferError::PartMismatch)) => {
                 self.block_source(lease, clock())?;
@@ -143,7 +158,23 @@ impl Queue {
             }
             Err(error) => return Err(error),
         };
-        self.run_upload_step(lease, &plan, &mut file, store, clock)
+        self.run_upload_step(lease, &plan, &mut file, store, clock, keep_going)
+    }
+
+    /// Return an active snapshot lease to Ready only when its durable guard proves
+    /// dispatch never started. This preserves the checkpoint and any global hold.
+    /// Expired, foreign, previously dispatched, or unguarded leases are not released.
+    pub fn release_snapshot_claim(&mut self, lease: &Lease, now: i64) -> Result<(), QueueError> {
+        self.check_owner(lease)?;
+        let (tx, _) = self.at_time(now)?;
+        require_one(tx.execute(
+            "UPDATE jobs SET state=?1, lease_until=NULL, guarded_claim=0
+             WHERE id=?2 AND generation=?3 AND state=?4 AND lease_until>?5
+             AND guarded_claim=1 AND store_started=0",
+            params![READY, lease.job.id, lease.generation, RUNNING, now],
+        )?)?;
+        tx.commit()?;
+        Ok(())
     }
 
     fn block_source(&mut self, lease: &Lease, now: i64) -> Result<(), QueueError> {
@@ -175,7 +206,7 @@ impl Queue {
         let dir = path.parent().ok_or(QueueError::CorruptState)?;
         let mut file = open_snapshot_source(&path, plan.manifest())?;
         for part in plan.manifest().parts() {
-            verify_part(&mut file, *part)?;
+            verify_part(&mut file, *part, &mut || true)?;
         }
         if file.read(&mut [0])? != 0 {
             return Err(TransferError::PartMismatch);
@@ -272,13 +303,21 @@ struct BlockedSnapshot {
     generation: i64,
 }
 
-fn verify_source(path: &Path, plan: &UploadPlan, checkpoint: i64) -> Result<File, TransferError> {
+fn verify_source(
+    path: &Path,
+    plan: &UploadPlan,
+    checkpoint: i64,
+    keep_going: &mut impl FnMut() -> bool,
+) -> Result<File, TransferError> {
+    if !keep_going() {
+        return Err(TransferError::Cancelled);
+    }
     let mut file = open_snapshot_source(path, plan.manifest())?;
     let ordinal = usize::try_from(checkpoint).map_err(|_| QueueError::CorruptState)?;
     let parts = plan.manifest().parts();
     if let Some(part) = parts.get(ordinal).copied() {
         file.seek(SeekFrom::Start(plan.offset(ordinal)))?;
-        verify_part(&mut file, part)?;
+        verify_part(&mut file, part, keep_going)?;
     } else if ordinal != parts.len() {
         return Err(QueueError::CorruptState.into());
     }
@@ -293,9 +332,24 @@ fn open_snapshot_source(path: &Path, manifest: &Manifest) -> Result<File, Transf
     Ok(File::open(path)?)
 }
 
-fn verify_part(file: &mut File, part: crate::Part) -> Result<(), TransferError> {
+fn verify_part(
+    file: &mut File,
+    part: crate::Part,
+    keep_going: &mut impl FnMut() -> bool,
+) -> Result<(), TransferError> {
     let mut checked = CheckedPart::new(file, part);
-    io::copy(&mut checked, &mut io::sink())?;
+    let mut buffer = [0; 8192];
+    loop {
+        if !keep_going() {
+            return Err(TransferError::Cancelled);
+        }
+        match checked.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(_) => (),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
+            Err(error) => return Err(error.into()),
+        }
+    }
     checked.verify()
 }
 

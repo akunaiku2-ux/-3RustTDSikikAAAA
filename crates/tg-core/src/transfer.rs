@@ -74,6 +74,8 @@ pub enum TransferError {
     MissingSavedPlan,
     PlanChanged,
     PartMismatch,
+    /// A snapshot step was stopped before dispatch and released its guarded claim.
+    Cancelled,
     StoreUncertain,
 }
 
@@ -86,6 +88,7 @@ impl std::fmt::Display for TransferError {
             Self::MissingSavedPlan => "no saved upload plan for this job in the selected scope",
             Self::PlanChanged => "upload plan does not match the queued job",
             Self::PartMismatch => "upload content or consumption differs from its plan",
+            Self::Cancelled => "snapshot step cancelled before store dispatch",
             Self::StoreUncertain => "store outcome needs reconciliation",
         };
         f.write_str(message)

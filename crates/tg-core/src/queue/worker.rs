@@ -19,6 +19,8 @@ pub enum SnapshotIdle {
 
 #[derive(Debug)]
 pub enum SnapshotTick {
+    /// The caller requested cancellation before claiming. No clock or queue update.
+    Cancelled,
     Idle(SnapshotIdle),
     /// `job` describes the claimed job before this step; query the queue for its new state.
     Attempt {
@@ -50,11 +52,28 @@ impl Queue {
         lease_seconds: i64,
         clock: impl Fn() -> i64,
     ) -> Result<SnapshotTick, QueueError> {
+        self.tick_snapshot_cancellable(root, store, lease_seconds, clock, || true)
+    }
+
+    /// Stop before claim or before the durable store-dispatch marker. After the
+    /// marker, the normal store result and recovery rules apply without polling
+    /// cancellation. The callback cannot interrupt blocking I/O already underway.
+    pub fn tick_snapshot_cancellable(
+        &mut self,
+        root: &Path,
+        store: &mut impl PartStore,
+        lease_seconds: i64,
+        clock: impl Fn() -> i64,
+        mut keep_going: impl FnMut() -> bool,
+    ) -> Result<SnapshotTick, QueueError> {
+        if !keep_going() {
+            return Ok(SnapshotTick::Cancelled);
+        }
         match self.claim_at(clock(), lease_seconds, ClaimMode::SnapshotOnly)? {
             Dispatch::Idle(reason) => Ok(SnapshotTick::Idle(reason)),
             Dispatch::Claimed(lease) => Ok(SnapshotTick::Attempt {
                 job: lease.job(),
-                outcome: self.snapshot_upload_step(root, &lease, store, clock),
+                outcome: self.snapshot_upload_step_cancellable(root, &lease, store, clock, keep_going),
             }),
         }
     }

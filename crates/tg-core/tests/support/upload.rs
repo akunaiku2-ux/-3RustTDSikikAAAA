@@ -684,6 +684,10 @@ fn dispatched_snapshot_cannot_be_replayed_or_downgraded_after_checkpoint_error()
     ));
     assert_eq!(store.calls, [0]);
     assert_eq!(required(queue.get(FIRST, id)?)?.confirmed_parts, 0);
+    assert!(matches!(
+        queue.release_snapshot_claim(&lease, 10),
+        Err(QueueError::StaleLease)
+    ));
     let path = required(fs::read_dir(root.join("1/2"))?.next())??.path();
     fs::remove_file(path)?;
     assert!(matches!(
@@ -709,6 +713,80 @@ fn dispatched_snapshot_cannot_be_replayed_or_downgraded_after_checkpoint_error()
         RecoveryStep::PartRecovered
     );
     assert_eq!(required(queue.get(FIRST, id)?)?.confirmed_parts, 1);
+    Ok(())
+}
+
+#[test]
+fn snapshot_tick_cancellation_preserves_checkpoint_and_avoids_store_io()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let db = scratch.path().join("upload.db");
+    let root = scratch.path().join("snapshots");
+    let mut queue = Queue::open(&db)?;
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 8,
+    };
+    let id = queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"abcdefgh"[..], policy, || true)?;
+    let mut store = FakeStore::default();
+    assert!(matches!(
+        queue.tick_snapshot_cancellable(&root, &mut store, 10, || unreachable!(), || false)?,
+        SnapshotTick::Cancelled
+    ));
+    let first = required(queue.claim(1, 10)?)?;
+    assert_eq!(
+        queue.snapshot_upload_step(&root, &first, &mut store, || 1)?,
+        UploadStep::PartConfirmed
+    );
+    // Stop before opening the snapshot, between verification reads, and just
+    // before the dispatch marker; each stop can be reclaimed immediately.
+    for (now, stop_at) in [(2, 2), (3, 4), (4, 5)] {
+        let mut checks = 0;
+        assert!(matches!(
+            queue.tick_snapshot_cancellable(&root, &mut store, 10, || now, || {
+                checks += 1;
+                checks < stop_at
+            })?,
+            SnapshotTick::Attempt {
+                outcome: Err(TransferError::Cancelled),
+                ..
+            }
+        ));
+        let saved = required(queue.get(FIRST, id)?)?;
+        assert_eq!((saved.state, saved.confirmed_parts), (JobState::Ready, 1));
+        assert_eq!(store.calls, [0]);
+    }
+    drop(queue);
+    let mut queue = Queue::open(&db)?;
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 5)?,
+        SnapshotTick::Attempt {
+            outcome: Ok(UploadStep::PartConfirmed),
+            ..
+        }
+    ));
+    let mut checks = 0;
+    assert!(matches!(
+        queue.tick_snapshot_cancellable(&root, &mut store, 10, || 6, || {
+            checks += 1;
+            checks < 3
+        })?,
+        SnapshotTick::Attempt {
+            outcome: Err(TransferError::Cancelled),
+            ..
+        }
+    ));
+    assert!(store.published.is_none());
+    assert_eq!(required(queue.get(FIRST, id)?)?.confirmed_parts, 2);
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 7)?,
+        SnapshotTick::Attempt {
+            outcome: Ok(UploadStep::Published),
+            ..
+        }
+    ));
+    assert_eq!(store.calls, [0, 1]);
+    assert_eq!(store.inspected, 0);
     Ok(())
 }
 

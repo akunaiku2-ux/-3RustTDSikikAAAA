@@ -73,7 +73,7 @@ impl Queue {
         if lease.snapshot_key.is_some() {
             return Err(QueueError::InvalidInput.into());
         }
-        self.run_upload_step(lease, plan, source, store, clock)
+        self.run_upload_step(lease, plan, source, store, clock, || true)
     }
 
     pub(super) fn run_upload_step<R: Read + Seek>(
@@ -83,6 +83,7 @@ impl Queue {
         source: &mut R,
         store: &mut impl PartStore,
         clock: impl Fn() -> i64,
+        mut keep_going: impl FnMut() -> bool,
     ) -> Result<UploadStep, TransferError> {
         let job = lease.job();
         self.check_upload(lease, plan, clock())?;
@@ -99,10 +100,18 @@ impl Queue {
         if source.seek(SeekFrom::End(0))? != plan.manifest().bytes() {
             return Err(TransferError::PartMismatch);
         }
-        let Some(part) = parts.get(ordinal).copied() else {
-            if !self.begin_upload_attempt(lease, clock())? {
-                return Ok(UploadStep::Waiting);
-            }
+        let next_part = parts.get(ordinal).copied();
+        if next_part.is_some() {
+            source.seek(SeekFrom::Start(plan.offset(ordinal)))?;
+        }
+        if !keep_going() {
+            self.release_snapshot_claim(lease, clock())?;
+            return Err(TransferError::Cancelled);
+        }
+        if !self.begin_upload_attempt(lease, clock())? {
+            return Ok(UploadStep::Waiting);
+        }
+        let Some(part) = next_part else {
             let result = store.publish(target, plan.manifest());
             return match result {
                 Ok(()) => {
@@ -115,10 +124,6 @@ impl Queue {
                 Err(error) => self.store_error(lease, clock(), error),
             };
         };
-        source.seek(SeekFrom::Start(plan.offset(ordinal)))?;
-        if !self.begin_upload_attempt(lease, clock())? {
-            return Ok(UploadStep::Waiting);
-        }
         let mut checked = CheckedPart::new(source, part);
         match store.put_part(target, ordinal, part, &mut checked) {
             Ok(()) => {
