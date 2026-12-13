@@ -81,8 +81,13 @@ impl DiskStore {
         fs::create_dir_all(dir).map_err(|_| StoreError::Uncertain)?;
         let manifest = Manifest::v1(vec![part], part.bytes).map_err(|_| StoreError::Uncertain)?;
         let mut source = Some(source);
-        publish_verified(&manifest, |_| source.take(), &path.with_extension("partial"), path)
-            .map_err(|_| StoreError::Uncertain)
+        publish_verified(
+            &manifest,
+            |_| source.take(),
+            &path.with_extension("partial"),
+            path,
+        )
+        .map_err(|_| StoreError::Uncertain)
     }
 }
 
@@ -108,15 +113,24 @@ fn receipt(manifest: &Manifest) -> Vec<u8> {
 fn piece_proof(path: &Path, expected: Part) -> Result<StoreProof, StoreError> {
     let mut file = match File::open(path) {
         Ok(file) => file,
-        // The fixture caller joins its one writer before interpreting absence.
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(StoreProof::Absent),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            // The caller has joined its writer; an incomplete artifact is still
+            // not evidence of a clean retry in this fixture.
+            return match fs::symlink_metadata(path.with_extension("partial")) {
+                Ok(_) => Ok(StoreProof::Unknown),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(StoreProof::Absent),
+                Err(_) => Err(StoreError::Uncertain),
+            };
+        }
         Err(_) => return Err(StoreError::Uncertain),
     };
     let mut digest = Sha256::new();
     let mut limited = (&mut file).take(expected.bytes);
     let mut chunk = [0; 4096];
     loop {
-        let got = limited.read(&mut chunk).map_err(|_| StoreError::Uncertain)?;
+        let got = limited
+            .read(&mut chunk)
+            .map_err(|_| StoreError::Uncertain)?;
         if got == 0 {
             break;
         }
@@ -161,7 +175,11 @@ impl PartStore for DiskStore {
             }
         }
         let marker = receipt(manifest);
-        Self::write_piece(&self.publication(target), describe(&marker), &mut Cursor::new(marker))?;
+        Self::write_piece(
+            &self.publication(target),
+            describe(&marker),
+            &mut Cursor::new(marker),
+        )?;
         self.writes += 1;
         if self.cut == Cut::AfterPublish {
             process::exit(ABRUPT_EXIT);
@@ -208,8 +226,13 @@ fn subprocess_fixture() -> Result<(), Box<dyn std::error::Error>> {
     };
     let mut queue = Queue::open(&root.join("queue.db"))?;
     let mut store = DiskStore::new(&root, cut);
-    let tick = queue.tick_snapshot(&root.join("snapshots"), &mut store, LEASE_SECONDS, || cut.now())?;
-    Err(io::Error::other(format!("fixture unexpectedly returned from store: {tick:?}")).into())
+    let tick = queue.tick_snapshot(&root.join("snapshots"), &mut store, LEASE_SECONDS, || {
+        cut.now()
+    })?;
+    Err(io::Error::other(format!(
+        "fixture unexpectedly returned from store: {tick:?}"
+    ))
+    .into())
 }
 
 fn crashed(root: &Path, cut: Cut) -> Result<(), Box<dyn std::error::Error>> {
@@ -238,7 +261,10 @@ fn wait_for_review(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let now = cut.now();
     let job = required(queue.get(target.space, target.job_id)?)?;
-    assert_eq!((job.state, job.confirmed_parts), (JobState::Running, checkpoint));
+    assert_eq!(
+        (job.state, job.confirmed_parts),
+        (JobState::Running, checkpoint)
+    );
     assert!(matches!(
         queue.tick_snapshot(root, store, LEASE_SECONDS, || now + LEASE_SECONDS - 1)?,
         SnapshotTick::Idle(SnapshotIdle::ActiveLease)
@@ -265,16 +291,39 @@ fn crash_cuts_require_store_proof_without_duplicate_parts_or_publications()
     };
     let id = queue.enqueue_snapshot_upload(&snapshots, FIRST, 7, PAYLOAD, policy, || true)?;
     let other = queue.enqueue(OTHER, 7)?;
-    let target = UploadTarget { space: FIRST, object: 7, job_id: id };
+    let target = UploadTarget {
+        space: FIRST,
+        object: 7,
+        job_id: id,
+    };
     drop(queue);
 
     crashed(root, Cut::BeforePart)?;
     assert!(!store.part(target, 0).exists());
     let mut queue = Queue::open(&path)?;
-    wait_for_review(&mut queue, &snapshots, &mut store, target, Cut::BeforePart, 0)?;
+    wait_for_review(
+        &mut queue,
+        &snapshots,
+        &mut store,
+        target,
+        Cut::BeforePart,
+        0,
+    )?;
     let plan = required(queue.load_upload_plan(FIRST, id)?)?;
+    let partial = store.part(target, 0).with_extension("partial");
+    fs::create_dir_all(store.target(target))?;
+    fs::write(&partial, b"ab")?;
     assert_eq!(
         queue.reconcile_upload(FIRST, id, &plan, &mut store, || 16)?,
+        RecoveryStep::StillUncertain
+    );
+    assert!(matches!(
+        queue.tick_snapshot(&snapshots, &mut store, LEASE_SECONDS, || 17)?,
+        SnapshotTick::Idle(SnapshotIdle::AwaitingReview)
+    ));
+    fs::remove_file(partial)?;
+    assert_eq!(
+        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 18)?,
         RecoveryStep::RetrySafe
     );
     drop(queue);
@@ -283,8 +332,19 @@ fn crash_cuts_require_store_proof_without_duplicate_parts_or_publications()
     assert_eq!(fs::read(store.part(target, 0))?, b"abcd");
     assert!(!store.publication(target).exists());
     let mut queue = Queue::open(&path)?;
-    wait_for_review(&mut queue, &snapshots, &mut store, target, Cut::AfterPart, 0)?;
-    assert!(queue.reconcile_upload(OTHER, id, &plan, &mut store, || 26).is_err());
+    wait_for_review(
+        &mut queue,
+        &snapshots,
+        &mut store,
+        target,
+        Cut::AfterPart,
+        0,
+    )?;
+    assert!(
+        queue
+            .reconcile_upload(OTHER, id, &plan, &mut store, || 26)
+            .is_err()
+    );
     fs::write(store.part(target, 0), b"aXcd")?;
     assert_eq!(
         queue.reconcile_upload(FIRST, id, &plan, &mut store, || 26)?,
@@ -308,11 +368,20 @@ fn crash_cuts_require_store_proof_without_duplicate_parts_or_publications()
     assert!(store.publication(target).is_file());
     let other_split = UploadPlan::scan(PAYLOAD, required(NonZeroU64::new(8))?)?;
     assert_eq!(
-        store.inspect_publication(target, other_split.manifest()).ok(),
+        store
+            .inspect_publication(target, other_split.manifest())
+            .ok(),
         Some(StoreProof::Unknown)
     );
     let mut queue = Queue::open(&path)?;
-    wait_for_review(&mut queue, &snapshots, &mut store, target, Cut::AfterPublish, 2)?;
+    wait_for_review(
+        &mut queue,
+        &snapshots,
+        &mut store,
+        target,
+        Cut::AfterPublish,
+        2,
+    )?;
     assert_eq!(required(queue.get(OTHER, other)?)?.state, JobState::Ready);
     assert_eq!(
         queue.reconcile_upload(FIRST, id, &plan, &mut store, || 36)?,
@@ -322,7 +391,12 @@ fn crash_cuts_require_store_proof_without_duplicate_parts_or_publications()
     assert_eq!(required(queue.claim(37, LEASE_SECONDS)?)?.job().id, other);
     assert_eq!(store.writes, 1); // Only ordinal one ran in the surviving process.
     let destination = root.join("downloaded");
-    publish_verified(plan.manifest(), |ordinal| File::open(store.part(target, ordinal)).ok(), &root.join("download.partial"), &destination)?;
+    publish_verified(
+        plan.manifest(),
+        |ordinal| File::open(store.part(target, ordinal)).ok(),
+        &root.join("download.partial"),
+        &destination,
+    )?;
     assert_eq!(fs::read(destination)?, PAYLOAD);
     Ok(())
 }
