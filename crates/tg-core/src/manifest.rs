@@ -26,6 +26,9 @@ pub enum DownloadError {
     WrongLength,
     WrongHash,
     Io(io::Error),
+    /// The verified destination was linked, but syncing its directory failed.
+    /// Do not delete or overwrite it on retry; its persistence is unconfirmed.
+    PublishedNotSynced(io::Error),
 }
 
 impl std::fmt::Display for DownloadError {
@@ -36,6 +39,7 @@ impl std::fmt::Display for DownloadError {
             Self::WrongLength => "part length differs from manifest",
             Self::WrongHash => "part checksum differs from manifest",
             Self::Io(_) => "download I/O failed",
+            Self::PublishedNotSynced(_) => "verified download linked but directory sync failed",
         };
         f.write_str(message)
     }
@@ -44,7 +48,7 @@ impl std::fmt::Display for DownloadError {
 impl std::error::Error for DownloadError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Io(error) => Some(error),
+            Self::Io(error) | Self::PublishedNotSynced(error) => Some(error),
             _ => None,
         }
     }
@@ -81,20 +85,41 @@ impl Manifest {
 
 /// Write incrementally to a caller-owned staging name and publish without overwriting.
 /// Both paths must reside on the same filesystem. Not a SAF or encrypted operation.
-/// The caller supplies a fresh, private staging path; errors do not remove an existing file.
+/// The caller supplies a fresh, private staging path and an already established
+/// destination directory. A directory sync error leaves the verified file linked.
 pub fn publish_verified<R: Read>(
+    manifest: &Manifest,
+    open_part: impl FnMut(usize) -> Option<R>,
+    stage: &Path,
+    destination: &Path,
+) -> Result<(), DownloadError> {
+    publish_verified_with_sync(manifest, open_part, stage, destination, |dir| {
+        fs::File::open(dir)?.sync_all()
+    })
+}
+
+fn publish_verified_with_sync<R: Read>(
     manifest: &Manifest,
     mut open_part: impl FnMut(usize) -> Option<R>,
     stage: &Path,
     destination: &Path,
+    sync_directory: impl FnOnce(&Path) -> io::Result<()>,
 ) -> Result<(), DownloadError> {
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(stage)?;
+    let parent = destination
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(stage)?;
     let result = assemble(manifest, &mut open_part, file).and_then(|()| {
         fs::hard_link(stage, destination)?;
-        Ok(())
+        sync_directory(parent).map_err(DownloadError::PublishedNotSynced)
     });
     // Publication already succeeded if the link exists. Never delete the destination
     // to compensate for a staging cleanup error; private staging is reclaimed separately.
@@ -130,4 +155,53 @@ fn assemble<R: Read>(
     }
     file.sync_all()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn failed_directory_sync_preserves_verified_destination() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = std::env::temp_dir().join(format!("tg-core-download-sync-{}", std::process::id()));
+        fs::create_dir(&dir)?;
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _result = fs::remove_dir_all(&self.0);
+            }
+        }
+        let cleanup = Cleanup(dir);
+        let stage = cleanup.0.join("stage");
+        let destination = cleanup.0.join("destination");
+        let payload = b"verified";
+        let manifest = Manifest::v1(
+            vec![Part {
+                bytes: payload.len() as u64,
+                sha256: Sha256::digest(payload).into(),
+            }],
+            payload.len() as u64,
+        )?;
+        let source = |_| Some(Cursor::new(payload));
+        let result = publish_verified_with_sync(&manifest, source, &stage, &destination, |parent| {
+            assert_eq!(parent, cleanup.0);
+            assert_eq!(fs::read(&destination)?, payload);
+            Err(io::Error::other("injected directory sync failure"))
+        });
+        assert!(matches!(result, Err(DownloadError::PublishedNotSynced(_))));
+        assert!(!stage.exists());
+        assert!(matches!(
+            publish_verified(&manifest, source, &stage, &destination),
+            Err(DownloadError::Io(error)) if error.kind() == io::ErrorKind::AlreadyExists
+        ));
+        assert_eq!(fs::read(&destination)?, payload);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&destination)?.permissions().mode() & 0o077, 0);
+        }
+        Ok(())
+    }
 }
