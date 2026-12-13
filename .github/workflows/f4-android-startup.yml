@@ -12,6 +12,7 @@ on:
       - 'ci/run-android-gradle.sh'
       - 'ci/android-startup-smoke.sh'
       - 'ci/android-picker-node.py'
+      - 'ci/android-storage-ui.py'
       - 'ci/android-v8-fixture.py'
       - 'Cargo.toml'
       - 'Cargo.lock'
