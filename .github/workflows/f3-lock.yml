@@ -1,0 +1,40 @@
+name: F3 lock bootstrap
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths: ['spikes/f3-lock/**', '.github/workflows/f3-lock.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve exact product input in a disposable workspace
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          cp Cargo.toml Cargo.lock "$work/"
+          mkdir -p "$work/crates/tg-core/src"
+          cp crates/tg-core/Cargo.toml "$work/crates/tg-core/"
+          touch "$work/crates/tg-core/src/lib.rs"
+          cat spikes/f3-lock/dependencies.toml >> "$work/crates/tg-core/Cargo.toml"
+          cargo generate-lockfile --manifest-path "$work/Cargo.toml"
+          cargo metadata --manifest-path "$work/Cargo.toml" --locked --format-version 1 > /dev/null
+          cp "$work/Cargo.lock" f3-Cargo.lock
+          # Public registry metadata only; usable if the artifact CDN is unreachable.
+          sha256sum f3-Cargo.lock
+          gzip -n -c f3-Cargo.lock | base64 -w 0 | fold -w 600 | awk '{printf "::notice title=F3 lock part %03d::%s\n", NR, $0}'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: f3-Cargo-lock-bootstrap
+          path: f3-Cargo.lock
+          if-no-files-found: error
+          retention-days: 14
