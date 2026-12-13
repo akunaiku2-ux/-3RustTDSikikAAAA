@@ -6,7 +6,9 @@ use std::io;
 use rusqlite::Connection;
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let path = std::env::args_os().nth(1).ok_or(io::ErrorKind::InvalidInput)?;
+    let path = std::env::args_os()
+        .nth(1)
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
     let mut db = Connection::open(&path)?;
     let mode: String = db.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
     assert_eq!(mode, "wal");

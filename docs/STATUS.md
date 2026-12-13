@@ -14,3 +14,7 @@ Pelacakan: [F0 #1](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/1), 
 - [HASIL-CI] `c835aee22d541fc44b5917ce5edb16cac5ece755`, [run 49072173701](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072173701): **failure**; `ci-report` ada, APK tidak ada. Anotasi menempatkan kegagalan di Gradle setelah cross-build Rust dan verifikasi distribusi Gradle; penyebab belum diketahui.
 - [HASIL-CI] SHA yang sama, [run 49072173756](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072173756): **success**, `reference-inventory` terbit. Metadata artefak dapat diakses; unduh konten ke sandbox gagal, jadi LOC CI belum disalin ke laporan.
 - [HASIL-CI] `320a7ddc902ce49c087564a7a12ae986f31af39d`, [run 49072338628](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072338628): **failure**, `ci-report` saja. AGP 9.3.3 menolak `Provider` pada `SourceSet`; konfigurasi debug berikutnya memasukkan `File` konkret untuk pustaka yang ditahapkan sebelum Gradle.
+
+### Bukti F2 sementara
+
+- [HASIL-CI] `0ca8250a8295d6d4eca63bbe37ae9627879a6810`: [CI 49073904464](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49073904464) **success** pada skeleton; [spike 49073904552](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49073904552) belum selesai pada saat catatan ini. Job Grammers **success**, `f2-grammers`, executable Android **1.278.984 byte** dengan ELF 16 KiB; job rusqlite dan SQLx **failure** di host (exit 101), belum mencapai link Android. TDLib masih berjalan. Tidak ada login/transfer nyata.

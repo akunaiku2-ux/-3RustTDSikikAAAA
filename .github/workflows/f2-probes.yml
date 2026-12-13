@@ -8,13 +8,39 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: f2-offline-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
+  native-inputs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tdlib: ${{ steps.diff.outputs.tdlib }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          tdlib=true
+          if git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            changes=0
+            git diff --quiet "$BASE" HEAD -- spikes/f2/build-tdlib.sh spikes/f2/tdjson-offline.c spikes/f2/measure-elf.sh || changes=$?
+            case "$changes" in
+              0) tdlib=false ;;
+              1) ;;
+              *) exit "$changes" ;;
+            esac
+          fi
+          printf 'tdlib=%s\n' "$tdlib" >> "$GITHUB_OUTPUT"
+
   rust-probe:
     name: Probe ${{ matrix.candidate }}
+    concurrency:
+      group: f2-rust-${{ github.ref }}-${{ matrix.candidate }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -40,6 +66,8 @@ jobs:
 
   tdlib:
     name: Probe TDLib native
+    needs: native-inputs
+    if: needs.native-inputs.outputs.tdlib == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 32
     steps:

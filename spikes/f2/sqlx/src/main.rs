@@ -8,7 +8,9 @@ use sqlx::{Connection, SqliteConnection};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
-    let path = std::env::args_os().nth(1).ok_or(io::ErrorKind::InvalidInput)?;
+    let path = std::env::args_os()
+        .nth(1)
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
     let options = SqliteConnectOptions::new().filename(path).create_if_missing(true);
     let mut db = SqliteConnection::connect_with(&options).await?;
     let mode: String = sqlx::query_scalar("PRAGMA journal_mode = WAL").fetch_one(&mut db).await?;

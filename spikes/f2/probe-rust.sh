@@ -19,8 +19,21 @@ fi
 stage=host
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
-cargo clippy --manifest-path "$project" --release --locked -- -D warnings
-cargo run --manifest-path "$project" --release --locked -- "$scratch/fixture.db"
+if ! {
+    cargo clippy --manifest-path "$project" --release --locked -- -D warnings &&
+    cargo run --manifest-path "$project" --release --locked -- "$scratch/fixture.db"
+} 2>&1 | tee "$scratch/host.log"; then
+    # Remote annotations expose only predefined categories or Rust diagnostic codes.
+    grep -Eo '^error\[E[0-9]+\]' "$scratch/host.log" | sort -u |
+        sed 's/^/::error title=Rust compiler diagnostic::/' || true
+    for marker in 'no such module: fts5' 'assertion `left == right` failed' \
+        'attempt to write a readonly database' 'database is locked'; do
+        if grep -Fq "$marker" "$scratch/host.log"; then
+            printf '::error title=F2 host fixture::%s\n' "$marker"
+        fi
+    done
+    false
+fi
 printf '::notice title=F2 host::%s offline fixture passed\n' "$candidate"
 
 stage=android-link
