@@ -19,7 +19,7 @@ required-features = ["bindgen"]
 bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
 
 [profile.release]
-strip = "symbols"
+strip = "debuginfo"
 
 [dependencies]
 uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }

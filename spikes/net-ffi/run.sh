@@ -18,11 +18,16 @@ if [[ "$probe" == ffi ]]; then
     rustup target add aarch64-linux-android
     cargo build --locked --release --lib --target aarch64-linux-android
     lib="$PWD/target/aarch64-linux-android/release/libprobe_ffi.so"
-    stage=bindings
+    stage=bindgen-elf-metadata
+    "$ndk/llvm-nm" --defined-only "$lib" > bindgen-symbols.txt
+    grep -q 'UNIFFI_META_' bindgen-symbols.txt
+    stage=bindgen-generate
     cargo run --locked --release --features bindgen --bin probe-bindgen -- generate \
         --language kotlin --no-format --metadata-no-deps --out-dir "$root/kotlin-probe" "$lib"
+    stage=bindgen-kotlin-contract
     grep -REq 'suspend fun[[:space:]]+`?completedBytes`?' "$root/kotlin-probe"
     grep -REq 'com\.sun\.jna' "$root/kotlin-probe"
+    "$ndk/llvm-strip" --strip-unneeded "$lib"
     stage=jni-reference
     "$CC_aarch64_linux_android" -O3 -shared -fPIC -Wl,-z,max-page-size=16384 \
         -Wl,--strip-all reference.c -o "$PWD/libprobe_jni.so"

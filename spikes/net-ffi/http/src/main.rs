@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use std::{error::Error, io};
+use std::{collections::VecDeque, error::Error, io, sync::{Arc, Mutex}};
 
 #[cfg(feature = "axum-server")]
 use axum::http;
@@ -18,6 +18,40 @@ use tokio::{
 const DATA: &[u8] = b"0123456789";
 // Fixed capability for a synthetic fixture, never used in the app.
 const FILE: &str = "/fixture-a/file1";
+const BUDGET: usize = 4;
+
+type Range = (usize, usize);
+type Shared = Arc<Mutex<Cache>>;
+
+#[derive(Default)]
+struct Cache {
+    entries: VecDeque<(Range, Vec<u8>)>,
+    used: usize,
+    hits: usize,
+    evictions: usize,
+}
+
+impl Cache {
+    fn read(&mut self, range: Range) -> Vec<u8> {
+        if let Some((_, data)) = self.entries.iter().find(|(key, _)| *key == range) {
+            self.hits += 1;
+            return data.clone();
+        }
+        let data = DATA[range.0..range.1].to_vec();
+        if data.len() <= BUDGET {
+            while self.used + data.len() > BUDGET {
+                let Some((_, old)) = self.entries.pop_front() else {
+                    break;
+                };
+                self.used -= old.len();
+                self.evictions += 1;
+            }
+            self.used += data.len();
+            self.entries.push_back((range, data.clone()));
+        }
+        data
+    }
+}
 
 fn bounds(value: &str, len: usize) -> Option<(usize, usize)> {
     let (first, last) = value.strip_prefix("bytes=")?.split_once('-')?;
@@ -34,44 +68,51 @@ fn bounds(value: &str, len: usize) -> Option<(usize, usize)> {
     (start < end).then_some((start, end))
 }
 
-fn reply<T>(req: Request<T>) -> Result<Response<&'static [u8]>, http::Error> {
+fn reply<T>(req: Request<T>, cache: &Shared) -> Result<Response<Vec<u8>>, http::Error> {
     let mut builder = Response::builder().header(ACCEPT_RANGES, "bytes");
     if req.uri().path() != FILE || req.uri().query().is_some() {
-        return builder.status(StatusCode::NOT_FOUND).body(&[]);
+        return builder.status(StatusCode::NOT_FOUND).body(Vec::new());
     }
     let head = req.method() == Method::HEAD;
     if req.method() != Method::GET && !head {
-        return builder.status(StatusCode::METHOD_NOT_ALLOWED).body(&[]);
+        return builder.status(StatusCode::METHOD_NOT_ALLOWED).body(Vec::new());
     }
-    let body = if let Some(value) = req.headers().get(RANGE).filter(|_| !head) {
+    if head {
+        return builder.header(CONTENT_LENGTH, DATA.len()).body(Vec::new());
+    }
+    let range = if let Some(value) = req.headers().get(RANGE) {
         let Some((start, end)) = value.to_str().ok().and_then(|v| bounds(v, DATA.len())) else {
             return builder
                 .status(StatusCode::RANGE_NOT_SATISFIABLE)
                 .header(CONTENT_RANGE, format!("bytes */{}", DATA.len()))
-                .body(&[]);
+                .body(Vec::new());
         };
         builder = builder
             .status(StatusCode::PARTIAL_CONTENT)
             .header(CONTENT_RANGE, format!("bytes {start}-{}/{}", end - 1, DATA.len()));
-        &DATA[start..end]
+        (start, end)
     } else {
-        DATA
+        (0, DATA.len())
     };
-    builder.header(CONTENT_LENGTH, body.len()).body(if head { &[] } else { body })
+    let Ok(mut cache) = cache.lock() else {
+        return builder.status(StatusCode::INTERNAL_SERVER_ERROR).body(Vec::new());
+    };
+    let body = cache.read(range);
+    builder.header(CONTENT_LENGTH, body.len()).body(body)
 }
 
 #[cfg(feature = "axum-server")]
-async fn serve(listener: TcpListener) -> io::Result<()> {
+async fn serve(listener: TcpListener, cache: Shared) -> io::Result<()> {
     use axum::{Router, body::Body, routing::any};
-    let app = Router::new().fallback(any(|request: Request<Body>| async {
-        reply(request).map(|response| response.map(Body::from))
+    let app = Router::new().fallback(any(move |request: Request<Body>| async move {
+        reply(request, &cache).map(|response| response.map(Body::from))
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
     }));
     axum::serve(listener, app).await
 }
 
 #[cfg(feature = "hyper-server")]
-async fn serve(listener: TcpListener) -> io::Result<()> {
+async fn serve(listener: TcpListener, cache: Shared) -> io::Result<()> {
     use http_body_util::Full;
     use hyper::{body::Bytes, server::conn::http1, service::service_fn};
     use hyper_util::rt::TokioIo;
@@ -79,7 +120,7 @@ async fn serve(listener: TcpListener) -> io::Result<()> {
     loop {
         let (stream, _) = listener.accept().await?;
         http1::Builder::new().serve_connection(TokioIo::new(stream), service_fn(|request| async {
-            reply(request).map(|response| response.map(|body| Full::new(Bytes::from_static(body))))
+            reply(request, &cache).map(|response| response.map(|body| Full::new(Bytes::from(body))))
         })).await.map_err(io::Error::other)?;
     }
 }
@@ -96,9 +137,11 @@ async fn exchange(addr: std::net::SocketAddr, method: &str, path: &str, range: &
 async fn fixture() -> Result<(), Box<dyn Error>> {
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
     let addr = listener.local_addr()?;
-    let server = tokio::spawn(serve(listener));
+    let cache = Shared::default();
+    let server = tokio::spawn(serve(listener, Arc::clone(&cache)));
     for (path, method, range, expected, content_range, body) in [
         (FILE, "GET", "", "200", "", "0123456789"),
+        (FILE, "GET", "Range: bytes=3-5\r\n", "206", "bytes 3-5/10", "345"),
         (FILE, "GET", "Range: bytes=3-5\r\n", "206", "bytes 3-5/10", "345"),
         (FILE, "GET", "Range: bytes=-2\r\n", "206", "bytes 8-9/10", "89"),
         (FILE, "GET", "Range: bytes=9-\r\n", "206", "bytes 9-9/10", "9"),
@@ -120,6 +163,30 @@ async fn fixture() -> Result<(), Box<dyn Error>> {
     server.abort();
     assert!(server.await.is_err_and(|err| err.is_cancelled()));
     assert!(TcpStream::connect(addr).await.is_err());
+    {
+        let cache = cache.lock().map_err(|_| io::Error::other("cache lock"))?;
+        assert_eq!((cache.used, cache.hits, cache.evictions), (3, 1, 1));
+    }
+    cancel_pending_read().await?;
+    Ok(())
+}
+
+async fn cancel_pending_read() -> Result<(), Box<dyn Error>> {
+    // Hold a test lease through a blocked source read; abort must drop that lease.
+    let owner = Arc::new(());
+    let read_lease = Arc::clone(&owner);
+    let (started, ready) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        started.send(()).map_err(|_| io::ErrorKind::BrokenPipe)?;
+        std::future::pending::<()>().await;
+        drop(read_lease);
+        Ok::<_, io::ErrorKind>(())
+    });
+    ready.await?;
+    assert_eq!(Arc::strong_count(&owner), 2);
+    task.abort();
+    assert!(task.await.is_err_and(|err| err.is_cancelled()));
+    assert_eq!(Arc::strong_count(&owner), 1);
     Ok(())
 }
 
