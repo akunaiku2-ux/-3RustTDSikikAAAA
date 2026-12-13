@@ -126,20 +126,23 @@ if [[ "$api" == 35 ]]; then
     adb shell run-as "$pkg" test ! -e databases/offline.db
 fi
 
-open_and_check() {
+check_storage_ui() {
     local expected=$1
-    timeout 30 adb shell am start -W -n "$pkg/app.tgcloud.drive.MainActivity"
+    local rotation=${2:-any}
     local attempt
     for attempt in {1..6}; do
         if timeout 5 adb shell rm -f /data/local/tmp/tg-startup.xml &&
             timeout 10 adb shell uiautomator dump /data/local/tmp/tg-startup.xml >/dev/null &&
             timeout 5 adb shell cat /data/local/tmp/tg-startup.xml > "$work/ui.xml" &&
-            python3 - "$work/ui.xml" "$expected" "$pkg" <<'PY'
+            python3 - "$work/ui.xml" "$expected" "$pkg" "$rotation" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
 
 root = ET.parse(sys.argv[1]).getroot()
 mode = sys.argv[2]
+rotation = sys.argv[4]
+if rotation != "any" and root.get("rotation") != rotation:
+    raise SystemExit(1)
 texts = [node.get("text", "") for node in root.iter("node")
          if node.get("package") == sys.argv[3]]
 ready = ("Local storage ready.", "Penyimpanan lokal siap.")
@@ -165,6 +168,11 @@ PY
     done
     printf 'Expected storage status (%s) not found in the application UI\n' "$expected" >&2
     return 1
+}
+
+open_and_check() {
+    timeout 30 adb shell am start -W -n "$pkg/app.tgcloud.drive.MainActivity"
+    check_storage_ui "$1"
 }
 
 if [[ "$api" == 26 ]]; then
@@ -278,12 +286,13 @@ echo '::notice title=Android startup smoke::Empty, queued, and review summaries 
 
 locate_picker_node() {
     local name=$1
+    local rotation=${2:-any}
     local attempt
     for attempt in {1..3}; do
         if timeout 5 adb shell rm -f /data/local/tmp/tg-picker.xml &&
             timeout 10 adb shell uiautomator dump /data/local/tmp/tg-picker.xml >/dev/null &&
             timeout 5 adb shell cat /data/local/tmp/tg-picker.xml > "$work/picker.xml" &&
-            python3 ci/android-picker-node.py "$work/picker.xml" "$name" "$pkg"; then
+            python3 ci/android-picker-node.py "$work/picker.xml" "$name" "$pkg" "$rotation"; then
             return 0
         fi
     done
@@ -332,6 +341,31 @@ stage=file-picker-too-large
 pick_fixture large
 locate_picker_node too-large >/dev/null
 
+stage=rotate-app-landscape
+# The oversize result belongs to the old Activity. Require the actual landscape
+# UI, a fresh hint, and the same review summary without starting another task.
+original_pid=$(timeout 5 adb shell pidof "$pkg")
+original_db=$(db_identity)
+timeout 5 adb shell cmd window user-rotation lock 1
+check_storage_ui review 1
+locate_picker_node hint 1 >/dev/null
+
+stage=rotate-with-picker-open
+tap_picker_node pick
+locate_picker_node picker 1
+timeout 5 adb shell cmd window user-rotation lock 0
+locate_picker_node picker 0
+timeout 5 adb shell input keyevent KEYCODE_BACK
+locate_picker_node cancelled 0 >/dev/null
+check_storage_ui review 0
+# Prove that the restored Activity accepts another selection after cancellation.
+stage=pick-after-rotation
+pick_fixture small
+locate_picker_node readable 0 >/dev/null
+test "$original_pid" = "$(timeout 5 adb shell pidof "$pkg")"
+test "$original_db" = "$(db_identity)"
+echo '::notice title=Android lifecycle smoke::App and open picker survived rotation; selection and private DB still usable'
+
 stage=file-picker-read-only
 test "$before_probe" = "$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
 echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over-limit file, and unchanged offline DB passed'
@@ -347,5 +381,6 @@ echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over
     echo '- A directory blocking the database path produced an unavailable state; restoring the original file returned to ready.'
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
     echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
+    echo '- Rotation: fresh Activity UI, restored review summary, picker cancellation and repeat selection in the same process and database.'
     echo '- Does not verify ARM64, physical devices, release signing or Telegram.'
 } | tee android-startup-report.md >> "$GITHUB_STEP_SUMMARY"
