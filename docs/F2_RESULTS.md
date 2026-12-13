@@ -1,4 +1,4 @@
-# Hasil F2 — offline, belum gerbang penuh
+# Hasil F2 — gerbang offline, perangkat fisik terpisah
 
 [HASIL-CI] [Run 49074179609](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49074179609), commit `66ae7412c05b3b17598d95a54124af1a5b001bdc`, **success** untuk rangkaian Rust (job TDLib **skipped**, input native tidak berubah). `.so`/APK belum diukur oleh probe Rust: angka di bawah adalah **executable** stripped Android arm64, ELF LOAD ≥16 KiB. Artefak berisi laporan/link layout dan lockfile resolusi; bukan produk distribusi.
 
@@ -51,4 +51,11 @@ Buffer ukuran tersebut nyata untuk konfigurasi `.so` itu, tetapi tidak boleh dik
 
 ## Eksekusi Kotlin/JNA dan R8
 
-[HASIL-CI] [Run 49075453448](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49075453448), `d197471`, **success**, `f2-kotlin-ffi` ID `16660450313`. Kotlin yang dihasilkan dari arm64 ELF dikompilasi dan dijalankan di Linux/JVM terhadap `.so` host dari crate yang sama via JNA 5.19.1; result/invalid bounds dan empat pembatalan suspend melepaskan lease Rust. Fixture dengan operasi tambahan menghasilkan `.so` arm64 **385.016 byte**. Tidak ada eksekusi Android, uji provider jaringan, atau pembuktian isolasi panic pada semua boundary. R8/minified debug dirancang sebagai probe terpisah dari aplikasi di [run 49075562281](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49075562281), `ef3cd20`; hasil belum dipakai sebagai bukti.
+[HASIL-CI] [Run 49075453448](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49075453448), `d197471`, **success**, `f2-kotlin-ffi` ID `16660450313`. Kotlin yang dihasilkan dari arm64 ELF dikompilasi dan dijalankan di Linux/JVM terhadap `.so` host dari crate yang sama via JNA 5.19.1; result/invalid bounds dan empat pembatalan suspend melepaskan lease Rust. Fixture dengan operasi tambahan menghasilkan `.so` arm64 **385.016 byte**. Tidak ada eksekusi Android, uji provider jaringan, atau pembuktian isolasi panic pada semua boundary.
+
+[HASIL-CI] [Run 49075562281](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49075562281), `ef3cd20`, **success**, `f2-kotlin-ffi` ID `16660326373`: APK fixture minified mempertahankan dua nama kelas direct-binding, debug signed, arm64 saja, ZIP dan ELF ≥16 KiB. Pustaka yang diekstrak dari APK: `libprobe_ffi.so` **385.016 byte** dan JNA `libjnidispatch.so` **176.520 byte**. Artefak hanya laporan/binding, bukan APK distribusi. Tidak membuktikan R8/JNA pada runtime Android. Validasi runtime ARM64, perangkat fisik dan sesi Telegram nyata tetap terpisah.
+
+
+## Bukti platform di emulator
+
+[HASIL-CI] [Run 49078005280](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49078005280), `5f33729`, **success**, `f2-platform-report` ID `16661051184`. Instrumentation Android API 35 pada AVD x86_64 menguji AES/GCM AndroidKeyStore (roundtrip, kunci non-ekspor, tag yang dirusak ditolak), resolusi `localhost` dan penolakan sertifikat sintetis tak tepercaya oleh trust manager bawaan. Fixture Kotlin tidak punya pustaka native, izin internet, atau artefak APK publik. Ini bukan uji DNS eksternal, handshake TLS, ARM64 JNA runtime, perangkat API 26 atau perangkat fisik. Gerbang **G-F2 offline** mencakup pemilihan kandidat dan fallback torrent nonaktif; uji perangkat tertunda ke integrasi F4, tanpa pelonggaran kepatuhan Telegram.

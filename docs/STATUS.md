@@ -4,9 +4,9 @@
 
 **[HASIL-CI] F1:** `8df4d8489a5ee2d4143e18895adbd41b2d152abd`; [run inventaris 49073381327](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49073381327) **success**, `reference-inventory`; [run CI 49073381349](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49073381349) **success**, `ci-report` dan `tg-cloud-arm64-v8a-debug` (masih skeleton). Inventaris menghasilkan enam ringkasan numerik; CI tidak memvalidasi perilaku repo referensi.
 
-**F2 berjalan.** [Spike F2](F2_SPIKE_PLAN.md) terisolasi dari APK dan tanpa sesi Telegram nyata. Probe Rust membandingkan SQLite dan type-check API Grammers dengan sender yang tidak dijalankan; TDLib dibangun dari sumber untuk ABI tdjson. Bukti parsial dan batasnya ada di [hasil F2](F2_RESULTS.md). [Sintesis](rea/SYNTHESIS.md) membedakan temuan pada pin, cakupan terbuka, dan default untuk diuji. [Token awal](design/TOKENS.md) bukan bukti parity. Integrasi Telegram tetap nonaktif (lihat `COMPLIANCE.md`).
+**G-F2 offline lulus; runtime ARM64 fisik belum diuji.** [Spike F2](F2_SPIKE_PLAN.md) terisolasi dari APK dan tanpa sesi Telegram nyata. Probe Rust membandingkan SQLite dan type-check API Grammers dengan sender yang tidak dijalankan; TDLib dibangun dari sumber untuk ABI tdjson. Bukti dan batasnya ada di [hasil F2](F2_RESULTS.md). [Sintesis](rea/SYNTHESIS.md) membedakan temuan pada pin, cakupan terbuka, dan default untuk diuji. [Token awal](design/TOKENS.md) bukan bukti parity. Integrasi Telegram tetap nonaktif (lihat `COMPLIANCE.md`).
 
-Pelacakan: [F0 #1](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/1), [draft PR #2](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/2), [F1 #3](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/3).
+Pelacakan: [F0 #1](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/1), [PR bootstrap #2](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/2), [F1 #3](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/3).
 
 ### Riwayat ringkas
 
@@ -21,4 +21,18 @@ Pelacakan: [F0 #1](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/1), 
 - [HASIL-CI] `66ae7412c05b3b17598d95a54124af1a5b001bdc`: [49074179609](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49074179609) **success**, artefak `f2-rusqlite`, `f2-sqlx`, `f2-grammers`. Kedua fixture DB dan Grammers offline lulus host dan link arm64. [Hasil dan keputusan DB](F2_RESULTS.md); G-F2 masih terbuka. TDLib dilacak pada run awal, tidak dipicu ulang oleh perubahan probe SQLite.
 
 - [HASIL-CI] Job native TDLib awal selesai **success**: strip `.so` arm64 23.061.096 byte/ELF 16 KiB; adapter desain offline tetap Grammers. Fixture loopback pertama hijau pada empat kombinasi, bindgen belum lulus pada percobaan pertama. Tidak ada klaim G-F2 atau perangkat.
-- [HASIL-CI] Cache/cancel sintetis lulus empat kombinasi. Default desain Axum + Tokio current-thread, rusqlite bundled, dan Grammers (offline). UniFFI async/JNA berjalan di Linux; paket Android R8 terisolasi belum terverifikasi. Dua parser torrent lulus metadata + link, tetapi fitur tetap nonaktif. [F2 #4](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/4) tetap terbuka.
+- [HASIL-CI] Cache/cancel sintetis lulus empat kombinasi. Default desain Axum + Tokio current-thread, rusqlite bundled, dan Grammers (offline). UniFFI async/JNA berjalan di Linux; paket Android R8 terisolasi lulus verifikasi build/ABI/penyelarasan/signing, tanpa eksekusi Android. Dua parser torrent lulus metadata + link, tetapi fitur tetap nonaktif. [F2 #4](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/4) mencatat detail historis.
+
+- [HASIL-CI] [PR #2](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/2) sudah digabung pemilik repo pada `1ce7844`. GitHub Actions [49075562281](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49075562281) lulus fixture R8/JNA; perubahan bukti berikutnya tetap di cabang Arena ini.
+
+### Awal F3 / M1
+
+[F3 #6](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/6) diiris sebagai inti offline: antrean SQLite dengan namespace, lease/checkpoint/cooldown, indeks judul FTS5 terisolasi, serta download verifier multipart berbasis stream. Belum ada worker transfer, folder, upload, SAF, UI, integrasi Telegram, atau klaim G-F3. Bukti platform F2 tetap dicatat terpisah.
+
+- [HASIL-CI] [49078005280](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49078005280): probe Keystore/localhost/trust bawaan lulus di AVD API 35; ini menutup bukti platform offline F2, bukan tes perangkat.
+
+- [HASIL-CI] F3 awal `9c7c284`: [push 49078307158](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49078307158) dan [PR 49078310403](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49078310403) **success**, Rust host dan paket Android debug arm64 16 KiB. [Draft PR #7](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/7) tetap terbuka.
+
+- [Irisan multipart dan folder F3](F3_OFFLINE.md) menambahkan preflight hash dan checkpoint progres yang diuji dengan store in-memory, serta folder SQLite yang terikat akun/ruang. Belum ada worker jaringan atau Android yang memanggilnya.
+
+- [HASIL-CI] `b7f54f9`: [push 49079603524](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079603524) dan [PR 49079607303](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079607303) **success**. Sepuluh tes integrasi mencakup round-trip/resume store palsu, hasil tak pasti, migrasi, folder/FTS, cooldown dan no-clobber. APK debug masih belum memanggil inti dari Kotlin. G-F3 belum ditutup.
