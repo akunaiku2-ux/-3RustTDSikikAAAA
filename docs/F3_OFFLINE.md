@@ -22,7 +22,7 @@
 
 - Uji lintas proses menjalankan worker di subprocess yang berhenti dari dalam store, sebelum menerima bagian, sesudah bagian committed tetapi sebelum checkpoint, dan sesudah receipt publikasi committed tetapi sebelum antrean menandai selesai. Proses induk menunggu subprocess benar-benar keluar, membuka ulang database, dan baru menerima bukti lokal. File staging parsial atau hash yang tidak cocok tetap menahan antrean dalam review. Receipt mencakup ukuran dan urutan hash bagian; byte isi yang sama dengan pembagian bagian berbeda bukan bukti yang cocok. File diuji ulang melalui download verifier tanpa menimpa tujuan.
 
-Urutan lanjutan: pemilihan sumber pengganti di Android dan integrasi penjadwal yang memanggil tick → layar antrean dan uji Android → transfer Telegram hanya setelah [kepatuhan](COMPLIANCE.md) dipenuhi. Tidak ada klaim gate F3, runtime ponsel, parity, maupun APK rilis dari fixture ini.
+Urutan lanjutan: menghubungkan pemilih Android baca-saja ke alur perbaikan job yang sudah di-scope dan integrasi penjadwal yang memanggil tick → layar antrean dan uji Android → transfer Telegram hanya setelah [kepatuhan](COMPLIANCE.md) dipenuhi. Tidak ada klaim gate F3, runtime ponsel, parity, maupun APK rilis dari fixture ini.
 
 [HASIL-CI] Commit `b7f54f9`: [push 49079603524](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079603524), [PR 49079607303](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079607303), keduanya **success**. `tg-cloud-arm64-v8a-debug` ID `16662000498`, `ci-report` ID `16661457676`. Sepuluh tes host, cross-build dan verifikasi debug arm64/ELF+ZIP 16 KiB. Startup aplikasi **bukan** tes API Rust; binding belum aktif.
 
