@@ -11,3 +11,5 @@
 - Indeks SQLite terikat akun/ruang, pencarian menerima istilah literal dengan limit 50, dan listing folder memakai cursor object. Folder dapat dibuat di root/parent dalam scope yang sama; parent folder belum bisa diubah, sehingga file move tidak menciptakan siklus. Tidak ada delete, sync, oplog, dan snapshot di irisan ini.
 
 Urutan lanjutan: rekonsiliasi/status antrean dan media-worker → binding async F4 dan aplikasi Android → transfer Telegram hanya setelah [kepatuhan](COMPLIANCE.md) dipenuhi. Tidak ada klaim gate F3, runtime ponsel, parity, maupun APK rilis dari fixture ini.
+
+[HASIL-CI] Commit `b7f54f9`: [push 49079603524](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079603524), [PR 49079607303](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49079607303), keduanya **success**. `tg-cloud-arm64-v8a-debug` ID `16662000498`, `ci-report` ID `16661457676`. Sepuluh tes host, cross-build dan verifikasi debug arm64/ELF+ZIP 16 KiB. Startup aplikasi **bukan** tes API Rust; binding belum aktif.
