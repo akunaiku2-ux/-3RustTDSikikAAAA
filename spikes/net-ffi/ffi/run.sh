@@ -73,3 +73,6 @@ timeout 15s java "-Djna.library.path=$root/$project/target/release" \
 printf '::notice title=F2 host::Kotlin and JNA async call and lease cancellation passed on Linux\n'
 printf -- '\n- Host: generated Kotlin executed via JNA; async completion and repeated cancellation passed.\n' \
     | tee -a spike-report.md >> "$GITHUB_STEP_SUMMARY"
+
+stage=android-r8-probe
+bash spikes/net-ffi/android-probe/run.sh "$scratch" "$lib" "$root/kotlin-probe" "$coroutines"
