@@ -88,15 +88,24 @@ import sys
 import xml.etree.ElementTree as ET
 
 root = ET.parse(sys.argv[1]).getroot()
-prefixes = {
-    "ready": ("Local storage ready.", "Penyimpanan lokal siap."),
-    "unavailable": ("Could not open local storage.", "Penyimpanan lokal tidak dapat dibuka."),
-}[sys.argv[2]]
-found = any(
-    node.get("package") == "app.tgcloud.drive"
-    and node.get("text", "").startswith(prefixes)
-    for node in root.iter("node")
-)
+mode = sys.argv[2]
+texts = [node.get("text", "") for node in root.iter("node")
+         if node.get("package") == "app.tgcloud.drive"]
+ready = ("Local storage ready.", "Penyimpanan lokal siap.")
+unavailable = ("Could not open local storage.", "Penyimpanan lokal tidak dapat dibuka.")
+summary = {
+    "ready": ("Offline queue: no jobs yet.", "Antrean offline: belum ada pekerjaan."),
+    "queued": ("Offline queue: jobs waiting.", "Antrean offline: ada pekerjaan menunggu."),
+    "review": ("Offline queue: a transfer needs review.", "Antrean offline: transfer perlu ditinjau."),
+}
+if mode == "unavailable":
+    found = any(text.startswith(unavailable) for text in texts) and not any(
+        text.startswith(("Offline queue:", "Antrean offline:")) for text in texts
+    )
+else:
+    found = any(text.startswith(ready) for text in texts) and any(
+        text in summary[mode] for text in texts
+    ) and not any(str(id_) in text for text in texts for id_ in range(83001, 83007))
 raise SystemExit(not found)
 PY
         then
@@ -153,11 +162,48 @@ open_and_check ready
 restored=$(db_identity)
 test "$first" = "$restored"
 
+# Seed only the fresh emulator used by this workflow, while the app is stopped.
+# This fixture is not a production enqueue or repair feature.
+stage=queue-overview-fixtures
+adb shell am force-stop "$pkg"
+adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+adb exec-out run-as "$pkg" cat databases/offline.db > "$work/empty.sqlite"
+python3 - "$work" <<'PY'
+import pathlib
+import shutil
+import sqlite3
+import sys
+
+work = pathlib.Path(sys.argv[1])
+for mode in ("queued", "review"):
+    path = work / f"{mode}.sqlite"
+    shutil.copyfile(work / "empty.sqlite", path)
+    db = sqlite3.connect(path)
+    try:
+        db.execute("PRAGMA journal_mode=DELETE")
+        assert db.execute("SELECT count(*) FROM jobs").fetchone() == (0,)
+        db.execute("INSERT INTO jobs(account,space,object) VALUES (83001,83002,83003)")
+        if mode == "review":
+            db.execute("INSERT INTO jobs(account,space,object,state) VALUES (83004,83005,83006,3)")
+        db.commit()
+    finally:
+        db.close()
+PY
+for mode in queued review; do
+    stage="queue-overview-$mode"
+    adb shell am force-stop "$pkg"
+    adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+    timeout 10 adb shell -T "run-as $pkg tee databases/offline.db" < "$work/$mode.sqlite" >/dev/null
+    open_and_check "$mode"
+done
+echo '::notice title=Android startup smoke::Empty, queued, and review summaries matched private SQLite fixtures'
+
 {
     echo '# F4 Android startup smoke'
     printf -- '- Run: %s/%s/actions/runs/%s\n- Commit: `%s`\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
     echo '- API 35 x86_64 emulator, airplane mode, debug APK built from app sources; no Internet permission.'
     echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
     echo '- A directory blocking the database path produced an unavailable state; restoring the original file returned to ready.'
+    echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
     echo '- Does not verify ARM64, physical devices, API 26, R8 or Telegram.'
 } | tee android-startup-report.md >> "$GITHUB_STEP_SUMMARY"

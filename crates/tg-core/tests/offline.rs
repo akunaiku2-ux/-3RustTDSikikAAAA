@@ -4,7 +4,7 @@ use std::io::{self, Cursor};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tg_core::{
-    DownloadError, JobState, Manifest, Part, Queue, QueueError, Space, publish_verified,
+    DownloadError, JobState, Manifest, Part, Queue, QueueError, QueueOverview, Space, publish_verified,
 };
 
 const FIRST: Space = Space {
@@ -322,5 +322,60 @@ fn version_four_queue_accepts_status_index_without_losing_jobs()
     assert_eq!(jobs[0].object, 8);
     assert_eq!(jobs[0].confirmed_parts, 3);
     assert_eq!(jobs[0].state, JobState::NeedsReview);
+    Ok(())
+}
+
+#[test]
+fn queue_overview_is_read_only_and_reports_stored_state_not_live_execution()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("queue.db");
+    let mut queue = Queue::open(&path)?;
+    assert_eq!(queue.overview()?, QueueOverview::Empty);
+    let id = queue.enqueue(FIRST, 1)?;
+    assert_eq!(queue.overview()?, QueueOverview::Queued);
+    let lease = required(queue.claim(10, 5)?)?;
+    let db = rusqlite::Connection::open(&path)?;
+    let before: (i64, i64, i64) = db.query_row(
+        "SELECT last_clock, cooldown_until, lease_until FROM gate CROSS JOIN jobs",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    assert_eq!(queue.overview()?, QueueOverview::PreviouslyRunning);
+    let after: (i64, i64, i64) = db.query_row(
+        "SELECT last_clock, cooldown_until, lease_until FROM gate CROSS JOIN jobs",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    assert_eq!(before, after);
+    queue.finish(&lease, 11)?;
+    assert_eq!(queue.overview()?, QueueOverview::Completed);
+    let awaiting = queue.enqueue(OTHER, 2)?;
+    assert_eq!(queue.overview()?, QueueOverview::Queued);
+    let lease = required(queue.claim(12, 1)?)?;
+    assert_eq!(lease.job().id, awaiting);
+    assert!(queue.claim(13, 1)?.is_none());
+    assert_eq!(queue.overview()?, QueueOverview::NeedsReview);
+    assert_eq!(required(queue.get(FIRST, id)?)?.state, JobState::Done);
+    Ok(())
+}
+
+#[test]
+fn queue_overview_prioritizes_repair_attention_without_exposing_scope()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("queue.db");
+    let queue = Queue::open(&path)?;
+    let db = rusqlite::Connection::open(&path)?;
+    db.execute(
+        "INSERT INTO jobs (account, space, object, upload_plan, plan_bytes, snapshot_key, source_blocked)
+         VALUES (20, 30, 40, zeroblob(32), x'01', lower(hex(randomblob(16))), 1)",
+        [],
+    )?;
+    queue.enqueue(FIRST, 1)?;
+    assert_eq!(queue.overview()?, QueueOverview::SourceBlocked);
+    db.execute("INSERT INTO jobs (account, space, object, state) VALUES (55, 66, 77, 3)", [])?;
+    assert_eq!(queue.overview()?, QueueOverview::NeedsReview);
+    assert_eq!(queue.list_jobs(FIRST, 0)?.len(), 1);
     Ok(())
 }

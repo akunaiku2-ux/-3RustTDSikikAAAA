@@ -9,6 +9,7 @@ pub use index::{FolderEntry, SearchHit};
 pub use recovery::RecoveryStep;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 pub use snapshot::SnapshotPolicy;
+pub use status::QueueOverview;
 use std::path::Path;
 use std::sync::Arc;
 pub use upload::UploadStep;
