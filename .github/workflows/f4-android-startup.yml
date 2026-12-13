@@ -49,13 +49,31 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Restore Gradle dependency cache
+        id: gradle-deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/tgcloud-gradle/caches/modules-2/files-2.1
+            ${{ runner.temp }}/tgcloud-gradle/caches/modules-2/metadata-2.*
+          key: tg-gradle-deps-v1-${{ runner.os }}-${{ runner.arch }}-x86_64-${{ matrix.variant }}-${{ hashFiles('android/settings.gradle.kts', 'android/app/build.gradle.kts', 'ci/build-android-debug.sh', 'ci/stage-android-bridge.sh') }}
       - name: Build emulator-only APK and optional version bump
         id: build
         env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/tgcloud-gradle
           TG_ANDROID_TEST_ABI: x86_64
           TG_ANDROID_MINIFIED_SMOKE: ${{ matrix.minified }}
           TG_ANDROID_BUILD_UPGRADE_FIXTURE: ${{ matrix.upgrade_fixture }}
         run: bash ci/build-android-debug.sh
+      - name: Save Gradle dependency cache from successful push build
+        if: ${{ github.event_name == 'push' && steps.gradle-deps.outputs.cache-hit != 'true' && steps.gradle-deps.outputs.cache-primary-key != '' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/tgcloud-gradle/caches/modules-2/files-2.1
+            ${{ runner.temp }}/tgcloud-gradle/caches/modules-2/metadata-2.*
+          key: ${{ steps.gradle-deps.outputs.cache-primary-key }}
       - name: API 26 install and process reopen
         id: api26
         if: matrix.variant == 'debug'
