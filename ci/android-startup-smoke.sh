@@ -84,30 +84,24 @@ else
     adb shell wm dismiss-keyguard
 fi
 
-stage=offline-airplane-flag
+stage=offline-airplane-mode
 if [[ "$api" == 26 ]]; then
-    adb shell settings put global airplane_mode_on 1
-else
-    adb shell cmd connectivity airplane-mode enable
-fi
-stage=offline-wifi
-timeout 10 adb shell svc wifi disable
-stage=offline-data
-if [[ "$api" == 26 ]]; then
-    # Simulate loss of cellular registration at the emulator modem. Some older
-    # images terminate the shell when svc data restarts the telephony service.
-    timeout 10 adb emu gsm data unregistered
-else
-    timeout 10 adb shell svc data disable
-fi
-stage=offline-verify
-test "$(adb shell settings get global airplane_mode_on)" = 1
-if [[ "$api" == 26 ]]; then
-    # Setting the flag alone on Oreo does not toggle radios. Explicitly disable
-    # both transports above and wait until ConnectivityService has no default.
+    # Use the Settings toggle on Oreo, where the modern connectivity shell
+    # command is absent and `svc wifi disable` exited 137 on the CI image.
+    timeout 20 adb shell am start -W -a android.settings.AIRPLANE_MODE_SETTINGS
+    timeout 15 adb shell uiautomator dump /data/local/tmp/tg-airplane.xml
+    timeout 5 adb shell cat /data/local/tmp/tg-airplane.xml > "$work/airplane.xml"
+    coords=$(python3 ci/android-picker-node.py "$work/airplane.xml" airplane "$pkg")
+    read -r x y <<< "$coords"
+    if [[ $(adb shell settings get global airplane_mode_on) != 1 ]]; then
+        timeout 5 adb shell input tap "$x" "$y"
+    fi
+    # Check the actual default route as well as the setting before installing.
+    stage=offline-verify
     disconnected=false
     for _ in {1..10}; do
-        if timeout 5 adb shell dumpsys connectivity > "$work/connectivity" &&
+        if [[ $(timeout 5 adb shell settings get global airplane_mode_on) == 1 ]] &&
+            timeout 5 adb shell dumpsys connectivity > "$work/connectivity" &&
             grep -Eq '^[[:space:]]*Active default network: none[[:space:]]*$' "$work/connectivity"; then
             disconnected=true
             break
@@ -115,6 +109,12 @@ if [[ "$api" == 26 ]]; then
         sleep 1
     done
     test "$disconnected" = true
+    timeout 5 adb shell input keyevent KEYCODE_HOME
+else
+    adb shell cmd connectivity airplane-mode enable
+    timeout 10 adb shell svc wifi disable
+    timeout 10 adb shell svc data disable
+    test "$(adb shell settings get global airplane_mode_on)" = 1
 fi
 stage=install-offline
 if adb shell pm list packages "$pkg" | grep -Fxq "package:$pkg"; then

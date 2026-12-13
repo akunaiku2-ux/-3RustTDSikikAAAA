@@ -5,6 +5,7 @@ import xml.etree.ElementTree as ET
 
 path, mode, package = sys.argv[1:]
 selectors = {
+    "airplane": ("settings", {"Airplane mode", "Mode pesawat"}),
     "pick": ("app", {"Check a local file", "Periksa file lokal"}),
     "picker": ("documents", set()),
     "roots": ("documents", {"Show roots", "Open navigation drawer", "Tampilkan root"}),
@@ -21,6 +22,7 @@ source, labels = selectors[mode]
 root = ET.parse(path).getroot()
 packages = {
     "app": {package},
+    "settings": {"com.android.settings"},
     "documents": {"com.android.documentsui", "com.google.android.documentsui"},
 }[source]
 nodes = [node for node in root.iter("node") if node.get("package") in packages]
