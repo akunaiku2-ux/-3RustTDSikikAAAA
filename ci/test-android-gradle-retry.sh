@@ -49,6 +49,13 @@ verify retry-still-missing 1 2
 verify retry-compiler 7 2
 status=0
 : > "$CALLS"
+MODE=retry-success bash ci/run-android-gradle.sh "$work/gradle" "$work/offline.log" \
+    --offline --project-dir android :app:assembleDebug > "$work/offline.out" || status=$?
+test "$status" = 1
+test "$(wc -l < "$CALLS")" = 1
+! grep -q -- '--refresh-dependencies' "$CALLS"
+status=0
+: > "$CALLS"
 MODE=retry-success bash ci/run-android-gradle.sh "$work/gradle" "$work/missing/log" \
     --project-dir android :app:assembleDebug > "$work/log-failed.out" 2>&1 || status=$?
 test "$status" = 74
@@ -57,9 +64,13 @@ cat > "$work/diagnostic.log" <<'LOG'
 * What went wrong:
 > Could not resolve all artifacts for configuration 'classpath'.
    > Could not GET 'https://example.invalid/path?token=fixture-private'. Received status code 502 from server: Bad Gateway
+   > Could not GET 'https://repo.maven.apache.org/maven2/private-fixture?token=fixture-private'. Received status code 429 from server: Too Many Requests
+   > Could not GET 'https://repo.maven.apache.org.example.invalid/private-fixture'. Received status code 403 from server: Forbidden
 * Try:
 LOG
 python3 ci/gradle-diagnostic.py "$work/diagnostic.log" > "$work/diagnostic.out"
 grep -Fq '::error title=Gradle repository status::HTTP 502' "$work/diagnostic.out"
-! grep -Eq 'fixture-private|example[.]invalid' "$work/diagnostic.out"
+grep -Fq '::error title=Gradle repository origin::Maven Central HTTP 429' "$work/diagnostic.out"
+! grep -q '::error title=Gradle repository origin::.*HTTP 403' "$work/diagnostic.out"
+! grep -Eq 'fixture-private|private-fixture|example[.]invalid|repo.maven.apache.org' "$work/diagnostic.out"
 echo 'Gradle retry fixture passed'
