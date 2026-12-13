@@ -190,6 +190,8 @@ fn fts_tracks_rename_and_scope_after_reopen() -> Result<(), Box<dyn std::error::
     Ok(())
 }
 
+#[path = "support/crash.rs"]
+mod crash;
 #[path = "support/upload.rs"]
 mod upload;
 
