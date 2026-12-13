@@ -152,3 +152,40 @@ fn verified_download_never_replaces_an_existing_destination()
     assert!(!stage.exists());
     Ok(())
 }
+
+#[test]
+fn late_flood_wait_outlives_lease_and_blocks_other_account()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let mut queue = Queue::open(&scratch.path().join("queue.db"))?;
+    let job = queue.enqueue(FIRST, 1)?;
+    queue.enqueue(OTHER, 1)?;
+    let lease = required(queue.claim(1, 5)?)?;
+    assert!(queue.claim(6, 5)?.is_none());
+    assert_eq!(
+        required(queue.get(FIRST, job)?)?.state,
+        JobState::NeedsReview
+    );
+    queue.flood_wait(&lease, 7, 10)?;
+    assert!(queue.claim(16, 5)?.is_none());
+    assert_eq!(required(queue.claim(17, 5)?)?.job().id, job);
+    Ok(())
+}
+
+#[test]
+fn fts_tracks_rename_and_scope_after_reopen() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("queue.db");
+    let queue = Queue::open(&path)?;
+    queue.index_title(FIRST, 1, "Laporan stok")?;
+    queue.index_title(OTHER, 2, "Laporan rahasia")?;
+    assert_eq!(queue.search_titles(FIRST, "laporan")?[0].object, 1);
+    assert!(queue.search_titles(FIRST, "laporan OR rahasia")?.is_empty());
+    queue.index_title(FIRST, 1, "Inventaris stok")?;
+    drop(queue);
+    let queue = Queue::open(&path)?;
+    assert!(queue.search_titles(FIRST, "laporan")?.is_empty());
+    assert_eq!(queue.search_titles(FIRST, "inventaris stok")?[0].object, 1);
+    assert_eq!(queue.search_titles(OTHER, "laporan")?[0].object, 2);
+    Ok(())
+}

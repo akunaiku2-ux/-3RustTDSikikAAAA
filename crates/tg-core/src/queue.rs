@@ -1,5 +1,9 @@
+mod index;
+
+pub use index::SearchHit;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::path::Path;
+use std::sync::Arc;
 
 const READY: i64 = 0;
 const RUNNING: i64 = 1;
@@ -29,10 +33,11 @@ pub struct Job {
     pub state: JobState,
 }
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug)]
 pub struct Lease {
     job: Job,
     generation: i64,
+    owner: Arc<()>,
 }
 
 impl Lease {
@@ -84,6 +89,7 @@ impl From<rusqlite::Error> for QueueError {
 /// One global dispatch lane; expired transfers require reconciliation before replay.
 pub struct Queue {
     db: Connection,
+    owner: Arc<()>,
 }
 
 impl Queue {
@@ -92,8 +98,12 @@ impl Queue {
         let schema = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = schema.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
         match version {
-            0 => schema.execute_batch(include_str!("queue/schema.sql"))?,
-            1 => {}
+            0 => {
+                schema.execute_batch(include_str!("queue/schema.sql"))?;
+                schema.execute_batch(include_str!("queue/index.sql"))?;
+            }
+            1 => schema.execute_batch(include_str!("queue/index.sql"))?,
+            2 => {}
             _ => return Err(QueueError::UnsupportedSchema),
         }
         schema.commit()?;
@@ -104,7 +114,10 @@ impl Queue {
             return Err(QueueError::Storage(rusqlite::Error::InvalidQuery));
         }
         db.pragma_update(None, "synchronous", "FULL")?;
-        Ok(Self { db })
+        Ok(Self {
+            db,
+            owner: Arc::new(()),
+        })
     }
 
     pub fn enqueue(&self, space: Space, object: i64) -> Result<i64, QueueError> {
@@ -147,6 +160,7 @@ impl Queue {
 
     pub fn claim(&mut self, now: i64, lease_seconds: i64) -> Result<Option<Lease>, QueueError> {
         let lease_until = deadline(now, lease_seconds)?;
+        let owner = Arc::clone(&self.owner);
         let (tx, cooldown) = self.at_time(now)?;
         tx.execute(
             "UPDATE jobs SET state=?1, lease_until=NULL WHERE state=?2 AND lease_until<=?3",
@@ -155,7 +169,7 @@ impl Queue {
         let lease = if now < cooldown {
             None
         } else {
-            claim_one(&tx, lease_until)?
+            claim_one(&tx, lease_until, owner)?
         };
         tx.commit()?;
         Ok(lease)
@@ -163,6 +177,7 @@ impl Queue {
 
     /// Record exactly one more confirmed part; the active lease is checked atomically.
     pub fn confirm_part(&mut self, lease: &Lease, now: i64, count: i64) -> Result<(), QueueError> {
+        self.check_owner(lease)?;
         if count <= 0 {
             return Err(QueueError::InvalidInput);
         }
@@ -178,6 +193,7 @@ impl Queue {
     }
 
     pub fn finish(&mut self, lease: &Lease, now: i64) -> Result<(), QueueError> {
+        self.check_owner(lease)?;
         let (tx, _) = self.at_time(now)?;
         change_lease(&tx, lease, now, DONE)?;
         tx.commit()?;
@@ -187,15 +203,29 @@ impl Queue {
     /// Only use for an explicit provider refusal (no ambiguous publication).
     /// Slot and deadline are committed together, so another account cannot bypass the wait.
     pub fn flood_wait(&mut self, lease: &Lease, now: i64, seconds: i64) -> Result<(), QueueError> {
+        self.check_owner(lease)?;
         let until = deadline(now, seconds)?;
         let (tx, _) = self.at_time(now)?;
-        change_lease(&tx, lease, now, READY)?;
+        // Persist the provider wait even if the lease expired during the call.
+        tx.execute(
+            "UPDATE jobs SET state=?1, lease_until=NULL
+             WHERE id=?2 AND generation=?3 AND state IN (?4, ?5)",
+            params![READY, lease.job.id, lease.generation, RUNNING, REVIEW],
+        )?;
         tx.execute(
             "UPDATE gate SET cooldown_until=MAX(cooldown_until, ?1) WHERE singleton=1",
             [until],
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    fn check_owner(&self, lease: &Lease) -> Result<(), QueueError> {
+        if Arc::ptr_eq(&self.owner, &lease.owner) {
+            Ok(())
+        } else {
+            Err(QueueError::StaleLease)
+        }
     }
 
     fn at_time(&mut self, now: i64) -> Result<(Transaction<'_>, i64), QueueError> {
@@ -225,14 +255,18 @@ fn deadline(now: i64, seconds: i64) -> Result<i64, QueueError> {
     now.checked_add(seconds).ok_or(QueueError::InvalidInput)
 }
 
-fn claim_one(tx: &Transaction<'_>, lease_until: i64) -> Result<Option<Lease>, QueueError> {
+fn claim_one(
+    tx: &Transaction<'_>,
+    lease_until: i64,
+    owner: Arc<()>,
+) -> Result<Option<Lease>, QueueError> {
     let lease = tx
         .query_row(
             "UPDATE jobs SET state=?1, lease_until=?2, generation=generation+1
          WHERE id=(SELECT id FROM jobs WHERE state=?3 ORDER BY id LIMIT 1)
-         AND NOT EXISTS (SELECT 1 FROM jobs WHERE state=?1)
+         AND NOT EXISTS (SELECT 1 FROM jobs WHERE state IN (?1, ?4))
          RETURNING id, account, space, object, checkpoint, generation",
-            params![RUNNING, lease_until, READY],
+            params![RUNNING, lease_until, READY, REVIEW],
             |row| {
                 Ok(Lease {
                     job: Job {
@@ -246,6 +280,7 @@ fn claim_one(tx: &Transaction<'_>, lease_until: i64) -> Result<Option<Lease>, Qu
                         state: JobState::Running,
                     },
                     generation: row.get(5)?,
+                    owner: Arc::clone(&owner),
                 })
             },
         )
