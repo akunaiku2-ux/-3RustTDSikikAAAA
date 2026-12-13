@@ -21,7 +21,13 @@ fi
 if [[ $MODE == retry-success && $1 == --refresh-dependencies ]]; then
     exit 0
 fi
+if [[ $MODE == rate-limit-success && $(wc -l < "$CALLS") == 2 ]]; then
+    exit 0
+fi
 printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.4.0.\n"
+if [[ $MODE == rate-limit-* ]]; then
+    printf '   > Received status code 429 from server: Too Many Requests\n'
+fi
 exit 1
 SH
 chmod +x "$work/gradle"
@@ -47,6 +53,29 @@ verify unrelated 1 1
 verify retry-success 0 2
 verify retry-still-missing 1 2
 verify retry-compiler 7 2
+cat > "$work/sleep" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$SLEEPS"
+SH
+chmod +x "$work/sleep"
+export SLEEPS="$work/sleeps"
+for mode in rate-limit-success rate-limit-failure; do
+    status=0
+    : > "$CALLS"
+    : > "$SLEEPS"
+    PATH="$work:$PATH" MODE="$mode" bash ci/run-android-gradle.sh "$work/gradle" "$work/$mode.log" \
+        --project-dir android :app:assembleDebug > "$work/$mode.out" || status=$?
+    if [[ "$mode" == rate-limit-success ]]; then
+        test "$status" = 0
+    else
+        test "$status" = 1
+        grep -Fq '::error title=Gradle repository status::HTTP 429' "$work/$mode.out"
+    fi
+    test "$(cat "$SLEEPS")" = 20
+    test "$(wc -l < "$CALLS")" = 2
+    test "$(head -n 1 "$CALLS")" = "$(tail -n 1 "$CALLS")"
+    ! grep -q -- '--refresh-dependencies' "$CALLS"
+done
 status=0
 : > "$CALLS"
 MODE=retry-success bash ci/run-android-gradle.sh "$work/gradle" "$work/offline.log" \
