@@ -1,0 +1,44 @@
+name: F4 Android startup smoke
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths:
+      - 'android/**'
+      - 'crates/**'
+      - 'ci/build-android-debug.sh'
+      - 'ci/stage-android-bridge.sh'
+      - 'ci/gradle-diagnostic.py'
+      - 'ci/android-startup-smoke.sh'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/f4-android-startup.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: f4-android-startup-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  x86-64-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build emulator-only debug APK
+        env:
+          TG_ANDROID_TEST_ABI: x86_64
+        run: bash ci/build-android-debug.sh
+      - name: Verify offline startup and process reopen
+        run: bash ci/android-startup-smoke.sh android/app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: f4-android-startup-report
+          path: android-startup-report.md
+          if-no-files-found: error
+          retention-days: 14

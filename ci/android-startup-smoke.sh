@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+apk=${1:?Path to the emulator-only debug APK required}
+: "${ANDROID_HOME:?}" "${JAVA_HOME_17_X64:?}" "${GITHUB_STEP_SUMMARY:?}"
+export JAVA_HOME="$JAVA_HOME_17_X64"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+work=$(mktemp -d)
+serial=emulator-5554
+pkg=app.tgcloud.drive
+emulator_pid=
+cleanup() {
+    if [[ -n "$emulator_pid" ]]; then
+        timeout 10 adb -s "$serial" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true
+    fi
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+stage=apk-input
+trap 'printf "::error title=Android startup smoke::Stage %s failed (line %s, exit %s)\n" "$stage" "$LINENO" "$?"' ERR
+unzip -Z1 "$apk" | awk '/^lib\// && !/\/$/' | sort > "$work/libs"
+diff -u <(printf '%s\n' lib/x86_64/libjnidispatch.so lib/x86_64/libtg_core.so) "$work/libs"
+"$ANDROID_HOME/build-tools/37.0.0/aapt2" dump permissions "$apk" > "$work/permissions"
+if grep -Fq 'android.permission.INTERNET' "$work/permissions"; then
+    echo 'Startup smoke must use an APK without Internet permission' >&2
+    exit 1
+fi
+
+stage=emulator-setup
+sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+test -r /dev/kvm && test -w /dev/kvm
+image='system-images;android-35;google_apis;x86_64'
+timeout 240 sdkmanager --install emulator "$image"
+emulator -accel-check
+export ANDROID_AVD_HOME="$work/avd"
+mkdir "$ANDROID_AVD_HOME"
+echo no | avdmanager create avd --name tg-startup --package "$image" --force
+
+stage=boot
+emulator -avd tg-startup -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -accel on \
+    -gpu swiftshader_indirect > "$work/emulator.log" 2>&1 &
+emulator_pid=$!
+export ANDROID_SERIAL="$serial"
+if ! timeout 180 bash -c 'adb wait-for-device && until [[ $(adb shell getprop sys.boot_completed) == 1 ]]; do sleep 3; done'; then
+    tail -30 "$work/emulator.log"
+    false
+fi
+test "$(adb shell getprop ro.product.cpu.abi)" = x86_64
+test "$(adb shell getprop ro.build.version.sdk)" = 35
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+
+stage=install-offline
+adb shell cmd connectivity airplane-mode enable
+adb shell svc wifi disable
+adb shell svc data disable
+test "$(adb shell settings get global airplane_mode_on)" = 1
+if adb shell pm list packages "$pkg" | grep -Fxq "package:$pkg"; then
+    echo 'Expected a fresh emulator without TG Cloud installed' >&2
+    exit 1
+fi
+adb install "$apk"
+adb shell run-as "$pkg" test ! -e databases/offline.db
+
+open_and_check() {
+    timeout 30 adb shell am start -W -n "$pkg/.MainActivity"
+    local attempt
+    for attempt in {1..6}; do
+        if timeout 10 adb shell uiautomator dump /data/local/tmp/tg-startup.xml >/dev/null &&
+            timeout 5 adb shell cat /data/local/tmp/tg-startup.xml > "$work/ui.xml" &&
+            python3 - "$work/ui.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+root = ET.parse(sys.argv[1]).getroot()
+ready = ("Local storage ready.", "Penyimpanan lokal siap.")
+found = any(
+    node.get("package") == "app.tgcloud.drive"
+    and node.get("text", "").startswith(ready)
+    for node in root.iter("node")
+)
+raise SystemExit(not found)
+PY
+        then
+            return 0
+        fi
+    done
+    echo 'Local storage ready status not found in the application UI' >&2
+    return 1
+}
+
+db_identity() {
+    adb shell run-as "$pkg" test -s databases/offline.db
+    # Inode/device comparison verifies force-stop and relaunch reused this file.
+    adb shell run-as "$pkg" stat -c '%d:%i' databases/offline.db
+}
+
+stage=first-open
+open_and_check
+first=$(db_identity)
+[[ "$first" =~ ^[0-9]+:[0-9]+$ ]]
+# Check the fixture's SQLite magic, not the contents of any SQLite rows.
+test "$(adb exec-out run-as "$pkg" head -c 15 databases/offline.db)" = 'SQLite format 3'
+
+stage=process-reopen
+adb shell am force-stop "$pkg"
+if adb shell pidof "$pkg"; then
+    echo 'TG Cloud process is still running after force-stop' >&2
+    exit 1
+fi
+open_and_check
+test "$first" = "$(db_identity)"
+
+{
+    echo '# F4 Android startup smoke'
+    printf -- '- Run: %s/%s/actions/runs/%s\n- Commit: `%s`\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
+    echo '- API 35 x86_64 emulator, airplane mode, debug APK built from app sources; no Internet permission.'
+    echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
+    echo '- Does not verify ARM64, physical devices, API 26, R8 or Telegram.'
+} | tee android-startup-report.md >> "$GITHUB_STEP_SUMMARY"
