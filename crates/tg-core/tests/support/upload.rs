@@ -731,3 +731,104 @@ fn snapshot_tick_releases_untouched_lease_when_cooldown_arrives_during_preflight
     assert_eq!(store.calls, [0]);
     Ok(())
 }
+
+#[test]
+fn snapshot_repair_requires_the_full_manifest_and_resumes_at_original_checkpoint()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("upload.db");
+    let root = scratch.path().join("snapshots");
+    let mut queue = Queue::open(&path)?;
+    let mut store = FakeStore::default();
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 8,
+    };
+    let id = queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"abcdefgh"[..], policy, || true)?;
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 1)?,
+        SnapshotTick::Attempt { outcome: Ok(UploadStep::PartConfirmed), .. }
+    ));
+    let original = required(fs::read_dir(root.join("1/2"))?.next())??.path();
+    fs::write(&original, b"deadbeef")?;
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 2)?,
+        SnapshotTick::Attempt { outcome: Err(TransferError::PartMismatch), .. }
+    ));
+    // A matching next ordinal is not enough: the already sent prefix must match too.
+    assert!(matches!(
+        queue.repair_snapshot_upload(&root, FIRST, id, &b"BAD!efgh"[..], || true),
+        Err(TransferError::PartMismatch)
+    ));
+    assert!(matches!(
+        queue.repair_snapshot_upload(&root, FIRST, id, &b"abcdefgh!"[..], || true),
+        Err(TransferError::Source(error)) if error.kind() == io::ErrorKind::FileTooLarge
+    ));
+    assert!(matches!(
+        queue.repair_snapshot_upload(&root, FIRST, id, &b"abcdefgh"[..], || false),
+        Err(TransferError::Source(error)) if error.kind() == io::ErrorKind::Interrupted
+    ));
+    assert!(matches!(
+        queue.repair_snapshot_upload(&root, OTHER, id, &b"abcdefgh"[..], || unreachable!()),
+        Err(TransferError::Queue(QueueError::StaleLease))
+    ));
+    assert_eq!(fs::read_dir(root.join("1/2"))?.count(), 1);
+    let job = required(queue.get(FIRST, id)?)?;
+    assert_eq!((job.state, job.confirmed_parts), (JobState::SourceBlocked, 1));
+    queue.repair_snapshot_upload(&root, FIRST, id, &b"abcdefgh"[..], || true)?;
+    assert_eq!(fs::read(&original)?, b"deadbeef");
+    assert_eq!(fs::read_dir(root.join("1/2"))?.count(), 2);
+    drop(queue);
+    let mut queue = Queue::open(&path)?;
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 3)?,
+        SnapshotTick::Attempt { job, outcome: Ok(UploadStep::PartConfirmed) }
+            if job.id == id && job.confirmed_parts == 1
+    ));
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 4)?,
+        SnapshotTick::Attempt { outcome: Ok(UploadStep::Published), .. }
+    ));
+    assert_eq!(store.calls, [0, 1]);
+    Ok(())
+}
+
+#[test]
+fn stale_snapshot_repair_cannot_replace_a_different_committed_repair()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("upload.db");
+    let root = scratch.path().join("snapshots");
+    let mut queue = Queue::open(&path)?;
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 4,
+    };
+    let id = queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"abcd"[..], policy, || true)?;
+    let original = required(fs::read_dir(root.join("1/2"))?.next())??.path();
+    fs::remove_file(original)?;
+    let lease = required(queue.claim(1, 10)?)?;
+    let mut store = FakeStore::default();
+    assert!(queue.snapshot_upload_step(&root, &lease, &mut store, || 1).is_err());
+    let second = Queue::open(&path)?;
+    let mut other_ran = false;
+    let mut winner = None;
+    let check = rusqlite::Connection::open(&path)?;
+    assert!(matches!(
+        queue.repair_snapshot_upload(&root, FIRST, id, &b"abcd"[..], || {
+            if !other_ran {
+                other_ran = true;
+                assert!(second.repair_snapshot_upload(&root, FIRST, id, &b"abcd"[..], || true).is_ok());
+                winner = check.query_row("SELECT snapshot_key FROM jobs WHERE id=?1", [id], |row| row.get::<_, String>(0)).ok();
+            }
+            true
+        }),
+        Err(TransferError::Queue(QueueError::StaleLease))
+    ));
+    let saved: String = check.query_row("SELECT snapshot_key FROM jobs WHERE id=?1", [id], |row| row.get(0))?;
+    assert_eq!(saved, required(winner)?);
+    assert_eq!(required(queue.get(FIRST, id)?)?.state, JobState::Ready);
+    assert_eq!(fs::read(root.join("1/2").join(saved))?, b"abcd");
+    assert!(store.calls.is_empty());
+    Ok(())
+}
