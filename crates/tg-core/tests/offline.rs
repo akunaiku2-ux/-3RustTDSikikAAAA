@@ -4,7 +4,8 @@ use std::io::{self, Cursor};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tg_core::{
-    DownloadError, JobState, Manifest, Part, Queue, QueueError, QueueOverview, Space, publish_verified,
+    DownloadError, JobState, Manifest, Part, Queue, QueueError, QueueOverview, Space,
+    publish_verified,
 };
 
 const FIRST: Space = Space {
@@ -374,7 +375,10 @@ fn queue_overview_prioritizes_repair_attention_without_exposing_scope()
     )?;
     queue.enqueue(FIRST, 1)?;
     assert_eq!(queue.overview()?, QueueOverview::SourceBlocked);
-    db.execute("INSERT INTO jobs (account, space, object, state) VALUES (55, 66, 77, 3)", [])?;
+    db.execute(
+        "INSERT INTO jobs (account, space, object, state) VALUES (55, 66, 77, 3)",
+        [],
+    )?;
     assert_eq!(queue.overview()?, QueueOverview::NeedsReview);
     assert_eq!(queue.list_jobs(FIRST, 0)?.len(), 1);
     Ok(())

@@ -39,7 +39,6 @@ impl Queue {
         }
     }
 
-
     /// Read up to 50 durable job states in a single account and room.
     /// Pass zero for the first page or the final job ID from the preceding page.
     /// Pages are not a snapshot; reload from zero to observe earlier state changes.
