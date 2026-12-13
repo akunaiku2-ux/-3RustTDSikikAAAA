@@ -76,21 +76,25 @@ adb install "$apk"
 adb shell run-as "$pkg" test ! -e databases/offline.db
 
 open_and_check() {
+    local expected=$1
     timeout 30 adb shell am start -W -n "$pkg/.MainActivity"
     local attempt
     for attempt in {1..6}; do
         if timeout 5 adb shell rm -f /data/local/tmp/tg-startup.xml &&
             timeout 10 adb shell uiautomator dump /data/local/tmp/tg-startup.xml >/dev/null &&
             timeout 5 adb shell cat /data/local/tmp/tg-startup.xml > "$work/ui.xml" &&
-            python3 - "$work/ui.xml" <<'PY'
+            python3 - "$work/ui.xml" "$expected" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
 
 root = ET.parse(sys.argv[1]).getroot()
-ready = ("Local storage ready.", "Penyimpanan lokal siap.")
+prefixes = {
+    "ready": ("Local storage ready.", "Penyimpanan lokal siap."),
+    "unavailable": ("Could not open local storage.", "Penyimpanan lokal tidak dapat dibuka."),
+}[sys.argv[2]]
 found = any(
     node.get("package") == "app.tgcloud.drive"
-    and node.get("text", "").startswith(ready)
+    and node.get("text", "").startswith(prefixes)
     for node in root.iter("node")
 )
 raise SystemExit(not found)
@@ -99,7 +103,7 @@ PY
             return 0
         fi
     done
-    echo 'Local storage ready status not found in the application UI' >&2
+    printf 'Expected storage status (%s) not found in the application UI\n' "$expected" >&2
     return 1
 }
 
@@ -110,7 +114,7 @@ db_identity() {
 }
 
 stage=first-open
-open_and_check
+open_and_check ready
 first=$(db_identity)
 [[ "$first" =~ ^[0-9]+:[0-9]+$ ]]
 # Check the fixture's SQLite magic, not the contents of any SQLite rows.
@@ -125,16 +129,35 @@ if adb shell pidof "$pkg"; then
     exit 1
 fi
 stage=process-reopen
-open_and_check
+open_and_check ready
 stage=file-reuse
 second=$(db_identity)
 test "$first" = "$second"
 echo '::notice title=Android startup smoke::Relaunch reached ready and reused private SQLite'
+
+# This fresh CI AVD contains only the fixture database above. Make its path
+# unusable to SQLite without changing permissions or touching any device data.
+stage=blocked-database
+adb shell am force-stop "$pkg"
+adb shell run-as "$pkg" mv databases/offline.db databases/smoke-backup.db
+adb shell run-as "$pkg" mkdir databases/offline.db
+open_and_check unavailable
+adb shell run-as "$pkg" test -d databases/offline.db
+echo '::notice title=Android startup smoke::Blocked SQLite path reached unavailable without a crash'
+
+stage=recover-database
+adb shell am force-stop "$pkg"
+adb shell run-as "$pkg" rmdir databases/offline.db
+adb shell run-as "$pkg" mv databases/smoke-backup.db databases/offline.db
+open_and_check ready
+restored=$(db_identity)
+test "$first" = "$restored"
 
 {
     echo '# F4 Android startup smoke'
     printf -- '- Run: %s/%s/actions/runs/%s\n- Commit: `%s`\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
     echo '- API 35 x86_64 emulator, airplane mode, debug APK built from app sources; no Internet permission.'
     echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
+    echo '- A directory blocking the database path produced an unavailable state; restoring the original file returned to ready.'
     echo '- Does not verify ARM64, physical devices, API 26, R8 or Telegram.'
 } | tee android-startup-report.md >> "$GITHUB_STEP_SUMMARY"

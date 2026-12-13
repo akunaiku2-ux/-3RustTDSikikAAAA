@@ -19,8 +19,8 @@ impl UploadPlan {
         let Some((&VERSION, records)) = encoded.split_first() else {
             return Err(QueueError::CorruptState);
         };
-        let chunks = records.chunks_exact(RECORD_BYTES);
-        if !chunks.remainder().is_empty() || chunks.len() > MAX_PARTS {
+        let (chunks, remainder) = records.as_chunks::<RECORD_BYTES>();
+        if !remainder.is_empty() || chunks.len() > MAX_PARTS {
             return Err(QueueError::CorruptState);
         }
         let mut parts = Vec::with_capacity(chunks.len());
