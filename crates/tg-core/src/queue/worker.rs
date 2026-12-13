@@ -10,7 +10,9 @@ pub enum SnapshotIdle {
     ActiveLease,
     AwaitingReview,
     /// No dispatch before this clock value. `i64::MAX` is an indefinite hold.
-    CoolingDown { until: i64 },
+    CoolingDown {
+        until: i64,
+    },
     /// The next ready job needs its own source adapter; the worker must not skip it.
     OtherJobAtHead,
 }

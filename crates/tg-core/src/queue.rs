@@ -12,8 +12,8 @@ pub use snapshot::SnapshotPolicy;
 use std::path::Path;
 use std::sync::Arc;
 pub use upload::UploadStep;
-pub use worker::{SnapshotIdle, SnapshotTick};
 use worker::{ClaimMode, Dispatch};
+pub use worker::{SnapshotIdle, SnapshotTick};
 
 const READY: i64 = 0;
 const RUNNING: i64 = 1;
@@ -330,7 +330,13 @@ fn claim_one(
          AND NOT EXISTS (SELECT 1 FROM jobs WHERE state IN (?1, ?4))
          RETURNING id, account, space, object, checkpoint, generation,
                    upload_plan IS NOT NULL, snapshot_key",
-            params![RUNNING, lease_until, READY, REVIEW, mode == ClaimMode::SnapshotOnly],
+            params![
+                RUNNING,
+                lease_until,
+                READY,
+                REVIEW,
+                mode == ClaimMode::SnapshotOnly
+            ],
             |row| {
                 Ok(Lease {
                     job: Job {

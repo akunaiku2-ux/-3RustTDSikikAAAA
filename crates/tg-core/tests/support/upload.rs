@@ -7,8 +7,8 @@ use std::io::{self, Cursor, Read};
 use std::num::NonZeroU64;
 use tg_core::{
     JobState, Manifest, Part, PartStore, Queue, QueueError, RecoveryStep, SnapshotIdle,
-    SnapshotPolicy, SnapshotTick,
-    StoreError, StoreProof, TransferError, UploadPlan, UploadStep, UploadTarget, publish_verified,
+    SnapshotPolicy, SnapshotTick, StoreError, StoreProof, TransferError, UploadPlan, UploadStep,
+    UploadTarget, publish_verified,
 };
 
 #[derive(Default)]
@@ -723,7 +723,10 @@ fn snapshot_tick_releases_untouched_lease_when_cooldown_arrives_during_preflight
     ));
     assert!(matches!(
         queue.tick_snapshot(&root, &mut store, 10, || 9)?,
-        SnapshotTick::Attempt { outcome: Ok(UploadStep::PartConfirmed), .. }
+        SnapshotTick::Attempt {
+            outcome: Ok(UploadStep::PartConfirmed),
+            ..
+        }
     ));
     assert_eq!(store.calls, [0]);
     Ok(())
