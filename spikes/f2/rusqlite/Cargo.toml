@@ -1,0 +1,14 @@
+[package]
+name = "probe-rusqlite"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[profile.release]
+strip = "symbols"
+
+[dependencies]
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }

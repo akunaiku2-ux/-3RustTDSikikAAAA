@@ -8,3 +8,5 @@
 - 2026-12-13 — Workflow inventaris juga berjalan pada perubahan input inventaris di cabang Arena; dispatch manual belum terdaftar karena workflow belum di `main`. Kegagalan CI memakai anotasi tahap/diagnostik yang disaring; host unduhan log tidak dapat diakses dari sandbox.
 - 2026-12-13 — F1 mengoreksi asumsi Telegram-Drive: pin sudah punya multipart lokal dan pergantian profil; pertahankan manifest sendiri dan pisahkan batas objek sumber URL/ZIP dari upload multipart.
 - 2026-12-13 — F1: limiter harus menahan cakupan akun/channel saat cakupan FLOOD_WAIT tidak jelas; jangan mengalihkan pekerjaan untuk menghindari pembatasan bersama.
+- 2026-12-13 — F2 membangun probe terisolasi; perbedaan `links=sqlite3` tidak dipaksakan ke satu lockfile. CI membentuk lock awal per probe dan melampirkannya ke artefak; aplikasi tetap `--locked`.
+- 2026-12-13 — Spike TDLib menargetkan C ABI tdjson dari sumber terpin, bukan prebuilt Linux atau wrapper yang mengunduh biner; executable Rust dan `.so` tdjson bukan perbandingan biner setara.

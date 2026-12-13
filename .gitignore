@@ -9,3 +9,4 @@
 *.jks
 *.keystore
 *.log
+/spikes/f2/*/target/
