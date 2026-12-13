@@ -38,6 +38,25 @@ assert_offline() {
     grep -Eq '^[[:space:]]*Active default network: none[[:space:]]*$' "$work/connectivity"
 }
 
+wait_until_offline() {
+    for _ in {1..10}; do
+        if assert_offline; then
+            return 0
+        fi
+        sleep 1
+    done
+    echo '::error title=Offline AVD connectivity::No stable confirmation of airplane mode without a default network'
+    return 1
+}
+
+isolate_modern_avd() {
+    avd_is_owned || return 1
+    timeout 10 adb shell cmd connectivity airplane-mode enable
+    timeout 10 adb shell svc wifi disable
+    timeout 10 adb shell svc data disable
+    wait_until_offline
+}
+
 cleanup() {
     # Do not let teardown hide the assertion that failed. Wait for the emulator to
     # stop writing the AVD before removing its build-runner-only directory.
@@ -131,21 +150,10 @@ if [[ "$api" == 26 ]]; then
     fi
     # Check the actual default route as well as the setting before installing.
     stage=offline-verify
-    disconnected=false
-    for _ in {1..10}; do
-        if assert_offline; then
-            disconnected=true
-            break
-        fi
-        sleep 1
-    done
-    test "$disconnected" = true
+    wait_until_offline
     timeout 5 adb shell input keyevent KEYCODE_HOME
 else
-    adb shell cmd connectivity airplane-mode enable
-    timeout 10 adb shell svc wifi disable
-    timeout 10 adb shell svc data disable
-    test "$(adb shell settings get global airplane_mode_on)" = 1
+    isolate_modern_avd
 fi
 stage=install-offline
 avd_is_owned
@@ -405,9 +413,11 @@ echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over
 
 # Exercise Android's install-in-place path only on this run's disposable AVD.
 # The same signed APK is used twice, so this is not a cross-version migration.
+stage=offline-replace-network
+# The emulator may have finished provisioning after the initial radio settings.
+# Reassert isolation on our own AVD only, and fail closed if it cannot settle.
+isolate_modern_avd
 stage=offline-replace-install
-avd_is_owned
-assert_offline
 timeout 10 adb shell am force-stop "$pkg"
 timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
 before_replace=$(db_identity)
@@ -416,7 +426,7 @@ test "$apk_sha256" = "$(sha256sum -- "$apk" | cut -d' ' -f1)"
 timeout 60 adb -s "$serial" install -r "$apk"
 
 stage=offline-replace-launch
-assert_offline
+wait_until_offline
 open_and_check review
 locate_picker_node hint >/dev/null
 timeout 10 adb shell am force-stop "$pkg"
