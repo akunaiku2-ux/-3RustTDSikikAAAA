@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use std::num::NonZeroU64;
 use tg_core::{
-    JobState, Manifest, Part, PartStore, Queue, RecoveryStep, StoreError, StoreProof, TransferError, UploadPlan, UploadStep,
-    UploadTarget, publish_verified,
+    JobState, Manifest, Part, PartStore, Queue, RecoveryStep, StoreError, StoreProof,
+    TransferError, UploadPlan, UploadStep, UploadTarget, publish_verified,
 };
 
 #[derive(Default)]
@@ -92,13 +92,14 @@ impl PartStore for FakeStore {
         self.inspected += 1;
         match self.published {
             None => Ok(StoreProof::Absent),
-            Some(exact) if target == exact && self.saved_manifest.as_deref() == Some(manifest.parts()) => {
+            Some(exact)
+                if target == exact && self.saved_manifest.as_deref() == Some(manifest.parts()) =>
+            {
                 Ok(StoreProof::Exact)
             }
             Some(_) => Ok(StoreProof::Unknown),
         }
     }
-
 }
 
 #[test]
@@ -210,7 +211,11 @@ fn ambiguous_publication_is_not_retried_after_reopen() -> Result<(), Box<dyn std
         JobState::NeedsReview
     );
     assert!(queue.claim(20, 10)?.is_none());
-    assert!(queue.reconcile_upload(OTHER, id, &plan, &mut store, || 20).is_err());
+    assert!(
+        queue
+            .reconcile_upload(OTHER, id, &plan, &mut store, || 20)
+            .is_err()
+    );
     assert_eq!(store.inspected, 0);
     assert_eq!(
         queue.reconcile_upload(FIRST, id, &plan, &mut store, || 21)?,
@@ -222,7 +227,8 @@ fn ambiguous_publication_is_not_retried_after_reopen() -> Result<(), Box<dyn std
 }
 
 #[test]
-fn reconcile_part_requires_exact_proof_and_keeps_wait_durable() -> Result<(), Box<dyn std::error::Error>> {
+fn reconcile_part_requires_exact_proof_and_keeps_wait_durable()
+-> Result<(), Box<dyn std::error::Error>> {
     let scratch = Scratch::create()?;
     let path = scratch.path().join("upload.db");
     let mut queue = Queue::open(&path)?;
@@ -230,7 +236,11 @@ fn reconcile_part_requires_exact_proof_and_keeps_wait_durable() -> Result<(), Bo
     let id = queue.enqueue_upload(FIRST, 1, &plan)?;
     let lease = required(queue.claim(1, 1)?)?;
     let mut store = FakeStore::default();
-    let target = UploadTarget { space: FIRST, object: 1, job_id: id };
+    let target = UploadTarget {
+        space: FIRST,
+        object: 1,
+        job_id: id,
+    };
     store.parts.insert((target, 0), b"XX".to_vec());
     drop(lease);
     assert!(queue.claim(2, 10)?.is_none());
@@ -267,7 +277,8 @@ fn reconcile_part_requires_exact_proof_and_keeps_wait_durable() -> Result<(), Bo
 }
 
 #[test]
-fn authoritative_absence_unblocks_only_the_abandoned_ordinal() -> Result<(), Box<dyn std::error::Error>> {
+fn authoritative_absence_unblocks_only_the_abandoned_ordinal()
+-> Result<(), Box<dyn std::error::Error>> {
     let scratch = Scratch::create()?;
     let mut queue = Queue::open(&scratch.path().join("upload.db"))?;
     let plan = UploadPlan::scan(&b"a"[..], required(NonZeroU64::new(1))?)?;
@@ -280,7 +291,11 @@ fn authoritative_absence_unblocks_only_the_abandoned_ordinal() -> Result<(), Box
         RecoveryStep::RetrySafe
     );
     let lease = required(queue.claim(4, 10)?)?;
-    assert!(queue.upload_step(&old, &plan, &mut Cursor::new(b"a"), &mut store, || 4).is_err());
+    assert!(
+        queue
+            .upload_step(&old, &plan, &mut Cursor::new(b"a"), &mut store, || 4)
+            .is_err()
+    );
     assert_eq!(lease.job().confirmed_parts, 0);
     assert!(store.calls.is_empty());
     Ok(())
