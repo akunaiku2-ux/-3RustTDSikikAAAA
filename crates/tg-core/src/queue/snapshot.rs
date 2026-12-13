@@ -1,6 +1,9 @@
+mod audit;
+
 use super::{Lease, Queue, QueueError, READY, RUNNING, Space, UploadStep, require_one};
 use crate::transfer::CheckedPart;
 use crate::{Manifest, PartStore, TransferError, UploadPlan};
+pub use audit::{SnapshotAudit, SnapshotReferencePage};
 use rusqlite::{OptionalExtension, params};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -15,7 +18,8 @@ pub struct SnapshotPolicy {
 }
 
 impl Queue {
-    /// Stage a copy under a trusted, app-private root. The same root must be reused by
+    /// Stage a copy under a named app-private root whose parent already exists and
+    /// has been durably established. The same root must be reused by
     /// the worker; callers must prevent concurrent modification of finished snapshots.
     /// Cancellation is cooperative between reads and before the final link. A failed
     /// insert can leave an unreferenced complete file; never delete it on ambiguous commit.
@@ -67,6 +71,10 @@ impl Queue {
             .map_err(QueueError::from)?;
         let target = snapshot_path(root, space, &key)?;
         let dir = target.parent().ok_or(QueueError::CorruptState)?;
+        let dirs = snapshot_directories(dir, root)?;
+        if !fs::metadata(dirs[3])?.is_dir() {
+            return Err(QueueError::InvalidInput.into());
+        }
         fs::create_dir_all(dir)?;
         let stage = target.with_extension("partial");
         let mut options = OpenOptions::new();
@@ -77,7 +85,7 @@ impl Queue {
             options.mode(0o600);
         }
         let file = options.open(&stage)?;
-        let cleanup = RemovePartial(stage);
+        let cleanup = RemovePartial(Some(stage));
         let mut file = file;
         let plan = UploadPlan::scan(
             StagingReader {
@@ -94,7 +102,11 @@ impl Queue {
         file.sync_all()?;
         drop(file);
         check_cancel(&mut keep_going)?;
-        fs::hard_link(&cleanup.0, &target)?;
+        fs::hard_link(cleanup.path(), &target)?;
+        cleanup.unlink()?;
+        // Commit the file name and its directory ancestry before publishing the
+        // SQLite reference. On failure, retain the linked file, not a reference.
+        sync_snapshot_directories(dirs, |dir| File::open(dir)?.sync_all())?;
         Ok((key, plan))
     }
 
@@ -133,7 +145,7 @@ impl Queue {
     fn block_source(&mut self, lease: &Lease, now: i64) -> Result<(), QueueError> {
         let (tx, _) = self.at_time(now)?;
         require_one(tx.execute(
-            "UPDATE jobs SET state=?1, lease_until=NULL, source_blocked=1
+            "UPDATE jobs SET state=?1, lease_until=NULL, source_blocked=1, guarded_claim=0
              WHERE id=?2 AND generation=?3 AND state=?4 AND lease_until>?5
              AND store_started=0 AND snapshot_key IS NOT NULL",
             params![READY, lease.job.id, lease.generation, RUNNING, now],
@@ -156,6 +168,7 @@ impl Queue {
             .load_upload_plan(space, id)?
             .ok_or(QueueError::CorruptState)?;
         let path = snapshot_path(root, space, &saved.key)?;
+        let dir = path.parent().ok_or(QueueError::CorruptState)?;
         let mut file = open_snapshot_source(&path, plan.manifest())?;
         for part in plan.manifest().parts() {
             verify_part(&mut file, *part)?;
@@ -163,6 +176,10 @@ impl Queue {
         if file.read(&mut [0])? != 0 {
             return Err(TransferError::PartMismatch);
         }
+        file.sync_all()?;
+        sync_snapshot_directories(snapshot_directories(dir, root)?, |dir| {
+            File::open(dir)?.sync_all()
+        })?;
         self.requeue_snapshot(space, id, &saved, &saved.key)?;
         Ok(())
     }
@@ -279,11 +296,7 @@ fn verify_part(file: &mut File, part: crate::Part) -> Result<(), TransferError> 
 }
 
 fn snapshot_path(root: &Path, space: Space, key: &str) -> Result<PathBuf, QueueError> {
-    if key.len() != 32
-        || !key
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !valid_snapshot_key(key) {
         return Err(QueueError::CorruptState);
     }
     Ok(root
@@ -292,11 +305,56 @@ fn snapshot_path(root: &Path, space: Space, key: &str) -> Result<PathBuf, QueueE
         .join(key))
 }
 
-struct RemovePartial(PathBuf);
+fn valid_snapshot_key(key: &str) -> bool {
+    key.len() == 32
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn snapshot_directories<'a>(room: &'a Path, root: &'a Path) -> Result<[&'a Path; 4], QueueError> {
+    let account = room.parent().ok_or(QueueError::CorruptState)?;
+    let anchor = root.parent().ok_or(QueueError::InvalidInput)?;
+    if root.file_name().is_none() {
+        return Err(QueueError::InvalidInput);
+    }
+    let anchor = if anchor.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        anchor
+    };
+    Ok([room, account, root, anchor])
+}
+
+fn sync_snapshot_directories(
+    directories: [&Path; 4],
+    mut sync: impl FnMut(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    for dir in directories {
+        sync(dir)?;
+    }
+    Ok(())
+}
+
+struct RemovePartial(Option<PathBuf>);
+
+impl RemovePartial {
+    fn path(&self) -> &Path {
+        self.0.as_deref().expect("staging path already unlinked")
+    }
+
+    fn unlink(mut self) -> io::Result<()> {
+        fs::remove_file(self.path())?;
+        self.0 = None;
+        Ok(())
+    }
+}
 
 impl Drop for RemovePartial {
     fn drop(&mut self) {
-        let _cleanup = fs::remove_file(&self.0);
+        if let Some(path) = &self.0 {
+            let _cleanup = fs::remove_file(path);
+        }
     }
 }
 
@@ -339,5 +397,44 @@ impl<R: Read, F: FnMut() -> bool> Read for StagingReader<'_, R, F> {
         self.file.write_all(&output[..bytes])?;
         self.remaining -= bytes as u64;
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn directory_sync_is_bottom_up_and_stops_at_first_failure() -> io::Result<()> {
+        let root = Path::new("fixtures/snapshots");
+        let room = root.join("1/2");
+        let dirs = snapshot_directories(&room, root).map_err(io::Error::other)?;
+        let mut synced = Vec::new();
+        sync_snapshot_directories(dirs, |dir| {
+            synced.push(dir.to_owned());
+            Ok(())
+        })?;
+        assert_eq!(
+            synced,
+            [
+                room,
+                root.join("1"),
+                root.to_owned(),
+                PathBuf::from("fixtures"),
+            ]
+        );
+        let mut calls = 0;
+        let dirs = snapshot_directories(&synced[0], root).map_err(io::Error::other)?;
+        let result = sync_snapshot_directories(dirs, |_| {
+            calls += 1;
+            if calls == 2 {
+                Err(io::Error::other("directory sync fixture failure"))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(result.is_err());
+        assert_eq!(calls, 2);
+        Ok(())
     }
 }

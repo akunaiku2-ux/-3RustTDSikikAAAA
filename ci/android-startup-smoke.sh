@@ -5,13 +5,13 @@ apk=${1:?Path to the emulator-only debug APK required}
 : "${ANDROID_HOME:?}" "${JAVA_HOME_17_X64:?}" "${GITHUB_STEP_SUMMARY:?}"
 export JAVA_HOME="$JAVA_HOME_17_X64"
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-work=$(mktemp -d)
-serial=emulator-5554
 pkg=app.tgcloud.drive
 variant=${2:-debug}
 api=${3:-35}
+report=${4:-android-startup-report.md}
 case "$api" in
-    26|35) ;;
+    26) port=5556 ;;
+    35) port=5554 ;;
     *) echo 'Unsupported startup smoke API level' >&2; exit 2 ;;
 esac
 case "$variant" in
@@ -19,6 +19,8 @@ case "$variant" in
     minifiedSmoke) pkg+=.smoke ;;
     *) echo 'Unsupported startup smoke variant' >&2; exit 2 ;;
 esac
+work=$(mktemp -d)
+serial="emulator-$port"
 emulator_pid=
 stage=apk-input
 cleanup() {
@@ -46,6 +48,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'printf "::error title=Android startup smoke::Stage %s failed (line %s, exit %s)\n" "$stage" "$LINENO" "$?"' ERR
+apk_sha256=$(sha256sum -- "$apk" | cut -d' ' -f1)
 unzip -Z1 "$apk" | awk '/^lib\// && !/\/$/' | sort > "$work/libs"
 diff -u <(printf '%s\n' lib/x86_64/libjnidispatch.so lib/x86_64/libtg_core.so) "$work/libs"
 "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump permissions "$apk" > "$work/permissions"
@@ -67,7 +70,7 @@ mkdir "$ANDROID_AVD_HOME"
 echo no | avdmanager create avd --name tg-startup --package "$image" --force
 
 stage=boot
-emulator -avd tg-startup -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -accel on \
+emulator -avd tg-startup -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot -accel on \
     -gpu swiftshader_indirect > "$work/emulator.log" 2>&1 &
 emulator_pid=$!
 export ANDROID_SERIAL="$serial"
@@ -150,6 +153,8 @@ unavailable = ("Could not open local storage.", "Penyimpanan lokal tidak dapat d
 summary = {
     "ready": ("Offline queue: no jobs yet.", "Antrean offline: belum ada pekerjaan."),
     "queued": ("Offline queue: jobs waiting.", "Antrean offline: ada pekerjaan menunggu."),
+    "previously-active": ("Offline queue: a job was last recorded as active.",
+                          "Antrean offline: satu pekerjaan terakhir tercatat aktif."),
     "review": ("Offline queue: a transfer needs review.", "Antrean offline: transfer perlu ditinjau."),
 }
 if mode == "unavailable":
@@ -192,10 +197,11 @@ if [[ "$api" == 26 ]]; then
     {
         echo '# F4 Android API 26 startup smoke'
         printf -- '- Run: %s/%s/actions/runs/%s\n- Commit: `%s`\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
+        printf -- '- APK SHA-256: `%s`\n' "$apk_sha256"
         echo '- API 26 x86_64 emulator, debug APK, airplane mode with no default network.'
         echo '- Install, cold start and start after force-stop displayed ready SQLite and a new empty queue.'
         echo '- No direct inspection of private SQLite, fixture import, R8, SAF, ARM64 or physical device verification.'
-    } | tee android-startup-report.md >> "$GITHUB_STEP_SUMMARY"
+    } | tee "$report" >> "$GITHUB_STEP_SUMMARY"
     exit 0
 fi
 
@@ -274,6 +280,25 @@ for mode in ("queued", "review"):
     finally:
         db.close()
 PY
+stage=legacy-v8-fixture-create
+python3 ci/android-v8-fixture.py create "$work/legacy-v8.sqlite"
+stage=legacy-v8-fixture-import
+# The app is stopped and has no WAL. This overwrites only this run's test fixture.
+timeout 10 adb shell -T "run-as $pkg tee databases/offline.db" < "$work/legacy-v8.sqlite" >/dev/null
+legacy_inode=$(db_identity)
+stage=legacy-v8-first-open
+open_and_check previously-active
+stage=legacy-v9-reopen
+adb shell am force-stop "$pkg"
+open_and_check previously-active
+test "$(db_identity)" = "$legacy_inode"
+stage=legacy-v9-verify
+adb shell am force-stop "$pkg"
+adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+adb exec-out run-as "$pkg" cat databases/offline.db > "$work/migrated-v9.sqlite"
+python3 ci/android-v8-fixture.py verify "$work/migrated-v9.sqlite"
+echo '::notice title=Android SQLite migration::v8 job, checkpoint, lease and cooldown preserved on v9 startup and reopen'
+
 for mode in queued review; do
     stage="fixture-import-$mode"
     adb shell am force-stop "$pkg"
@@ -373,14 +398,16 @@ echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over
 {
     echo '# F4 Android startup smoke'
     printf -- '- Run: %s/%s/actions/runs/%s\n- Commit: `%s`\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
+    printf -- '- APK SHA-256: `%s`\n' "$apk_sha256"
     printf -- '- API %s x86_64 emulator, radios disabled, `%s` APK (`%s`), debug signing; no Internet permission.\n' "$api" "$variant" "$pkg"
     if [[ "$variant" == minifiedSmoke ]]; then
         echo '- R8 code minification and resource shrinking on the test-only variant; not a release APK.'
     fi
     echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
     echo '- A directory blocking the database path produced an unavailable state; restoring the original file returned to ready.'
+    echo '- Migrated synthetic v8 SQLite to v9 and reopened: the prior job, checkpoint, lease and cooldown were preserved; no dispatch guard was added.'
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
     echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
     echo '- Rotation: fresh Activity UI, restored review summary, picker cancellation and repeat selection in the same process and database.'
     echo '- Does not verify ARM64, physical devices, release signing or Telegram.'
-} | tee android-startup-report.md >> "$GITHUB_STEP_SUMMARY"
+} | tee "$report" >> "$GITHUB_STEP_SUMMARY"

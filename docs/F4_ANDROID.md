@@ -28,6 +28,10 @@ Pemeriksaan membaca stream sebenarnya (bukan klaim ukuran provider) pada `Dispat
 
 [49109884899](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49109884899), `88c5498`, lulus uji rotasi pada emulator API 35 x86_64 untuk debug biasa (`16674637859`) dan varian R8 (`16675016037`). Setelah rotasi ke lanskap, layar menampilkan lagi ringkasan tinjauan dari SQLite dan tidak mempertahankan hasil pemeriksaan file sebelumnya. Pemilih sistem tetap terbuka saat kembali ke potret; pembatalan kembali ke aplikasi dan pemilihan berikutnya berhasil. PID aplikasi, inode SQLite dan checksum database fixture tetap sama. Ini bukan uji pembatalan saat provider sedang memblokir, rotasi API 26, atau uji perangkat fisik.
 
+### Migrasi SQLite v8 → v9
+
+[49128130564](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49128130564), `1b6f015`, menyuntikkan database v8 sintetis hanya pada AVD CI yang baru dibuat. Pada API 35 x86_64, aplikasi memigrasikan database ke v9, menampilkan status **terakhir tercatat aktif** tanpa ID, lalu membuka ulang file yang sama. Pemeriksaan setelah proses dihentikan mengonfirmasi rencana, checkpoint, lease, dan cooldown tetap sama; klaim lama tidak mendapatkan guard v9. Bukti: debug `16681469223` dan varian R8 `16682094655`. Ini uji migrasi startup menggunakan fixture, bukan uji upgrade dari APK lama atau eksekusi worker transfer. Uji API 26 tetap terbatas pada startup dan pembukaan ulang.
+
 ## ARM64 Linux host, bukan Android
 
 [49108908211](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49108908211), `861ac05`, menjalankan tes Rust workspace pada runner `ubuntu-24.04-arm` dengan target native `aarch64-unknown-linux-gnu`. Tes SQLite, restart, dan simulasi penghentian proses lulus. Pada runner yang diperiksa, `/dev/kvm` tidak ada dan emulator SDK tidak terpasang; tidak ada guest Android yang dijalankan. Ini menambah bukti eksekusi inti Rust pada ARM64 Linux, terpisah dari cross-build APK ARM64 dan dari uji Android x86_64.

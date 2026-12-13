@@ -257,26 +257,35 @@ fn reconcile_part_requires_exact_proof_and_keeps_wait_durable()
     );
     assert!(queue.claim(4, 10)?.is_none());
     store.inspection_refusal = Some(StoreError::FloodWait(required(NonZeroU64::new(10))?));
+    let inspect_started = Cell::new(false);
     assert_eq!(
-        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 5)?,
+        queue.reconcile_upload(FIRST, id, &plan, &mut store, || {
+            if inspect_started.replace(true) {
+                assert!(matches!(
+                    Queue::open(&path).and_then(|mut observer| observer.claim(6, 10)),
+                    Ok(None)
+                ));
+            }
+            5
+        })?,
         RecoveryStep::Waiting
     );
     drop(queue);
     let mut queue = Queue::open(&path)?;
     assert_eq!(
-        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 14)?,
+        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 15)?,
         RecoveryStep::Waiting
     );
     assert_eq!(store.inspected, 2);
     store.parts.insert((target, 0), b"ab".to_vec());
     assert_eq!(
-        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 15)?,
+        queue.reconcile_upload(FIRST, id, &plan, &mut store, || 16)?,
         RecoveryStep::PartRecovered
     );
-    let lease = required(queue.claim(16, 10)?)?;
+    let lease = required(queue.claim(17, 10)?)?;
     assert_eq!(lease.job().confirmed_parts, 1);
     assert_eq!(
-        queue.upload_step(&lease, &plan, &mut Cursor::new(b"abcd"), &mut store, || 17)?,
+        queue.upload_step(&lease, &plan, &mut Cursor::new(b"abcd"), &mut store, || 18)?,
         UploadStep::PartConfirmed
     );
     assert_eq!(store.calls, [1]);
@@ -875,5 +884,185 @@ fn stale_snapshot_repair_cannot_replace_a_different_committed_repair()
     assert_eq!(required(queue.get(FIRST, id)?)?.state, JobState::Ready);
     assert_eq!(fs::read(root.join("1/2").join(saved))?, b"abcd");
     assert!(store.calls.is_empty());
+    Ok(())
+}
+
+#[test]
+fn snapshot_audit_is_scoped_bounded_and_read_only() -> Result<(), Box<dyn std::error::Error>> {
+    use std::num::NonZeroUsize;
+    use tg_core::SnapshotAudit;
+
+    let scratch = Scratch::create()?;
+    let db = scratch.path().join("audit.db");
+    let queue = Queue::open(&db)?;
+    let root = scratch.path().join("snapshots");
+    let budget = required(NonZeroUsize::new(8))?;
+    assert_eq!(
+        queue.audit_snapshots(&root, FIRST, budget)?,
+        SnapshotAudit::default()
+    );
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 4,
+    };
+    let id = queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"abcd"[..], policy, || true)?;
+    let before = required(queue.get(FIRST, id)?)?;
+    let first = root.join(format!("{}/{}", FIRST.account, FIRST.room));
+    let other = root.join(format!("{}/{}", OTHER.account, OTHER.room));
+    let file = required(fs::read_dir(&first)?.next())??.path();
+    let key = required(file.file_name())?;
+    let partial = file.with_extension("partial");
+    fs::write(&partial, b"in progress")?;
+    fs::create_dir(first.join("unknown"))?;
+    fs::create_dir_all(&other)?;
+    let foreign_copy = other.join(key);
+    fs::copy(&file, &foreign_copy)?;
+    assert_eq!(
+        queue.audit_snapshots(&root, FIRST, budget)?,
+        SnapshotAudit {
+            referenced: 1,
+            staging: 1,
+            unexpected: 1,
+            ..SnapshotAudit::default()
+        }
+    );
+    assert_eq!(
+        queue.audit_snapshots(&root, OTHER, NonZeroUsize::MIN)?,
+        SnapshotAudit {
+            unreferenced_at_read: 1,
+            ..SnapshotAudit::default()
+        }
+    );
+    let capped = queue.audit_snapshots(&root, FIRST, NonZeroUsize::MIN)?;
+    assert!(capped.truncated);
+    assert_eq!(capped.referenced + capped.staging + capped.unexpected, 1);
+    assert!(matches!(
+        queue.audit_snapshots(&root, FIRST, required(NonZeroUsize::new(129))?),
+        Err(TransferError::Queue(QueueError::InvalidInput))
+    ));
+    assert_eq!(required(queue.get(FIRST, id)?)?, before);
+    assert_eq!(fs::read(&file)?, b"abcd");
+    assert_eq!(fs::read(&foreign_copy)?, b"abcd");
+    assert_eq!(fs::read(&partial)?, b"in progress");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_audit_does_not_follow_scope_symlinks() -> Result<(), Box<dyn std::error::Error>> {
+    use std::num::NonZeroUsize;
+    use std::os::unix::fs::symlink;
+
+    let scratch = Scratch::create()?;
+    let queue = Queue::open(&scratch.path().join("audit.db"))?;
+    let root = scratch.path().join("snapshots");
+    let account = root.join(FIRST.account.to_string());
+    fs::create_dir_all(&account)?;
+    symlink(scratch.path(), account.join(FIRST.room.to_string()))?;
+    assert!(matches!(
+        queue.audit_snapshots(&root, FIRST, NonZeroUsize::MIN),
+        Err(TransferError::Queue(QueueError::InvalidInput))
+    ));
+    Ok(())
+}
+
+#[test]
+fn expired_undispatched_snapshot_is_reclaimed_without_inspection()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("queue.db");
+    let root = scratch.path().join("snapshots");
+    let mut original = Queue::open(&path)?;
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 4,
+    };
+    let id = original.enqueue_snapshot_upload(&root, FIRST, 1, &b"abcd"[..], policy, || true)?;
+    let old = required(original.claim(1, 4)?)?;
+    let mut reopened = Queue::open(&path)?;
+    let mut store = FakeStore::default();
+    assert!(matches!(
+        reopened.tick_snapshot(&root, &mut store, 4, || 4)?,
+        SnapshotTick::Idle(SnapshotIdle::ActiveLease)
+    ));
+    let new = required(reopened.claim(5, 4)?)?;
+    assert_eq!(new.job().id, id);
+    assert_eq!(new.job().confirmed_parts, 0);
+    assert!(matches!(
+        original.snapshot_upload_step(&root, &old, &mut store, || 5),
+        Err(TransferError::Queue(QueueError::StaleLease))
+    ));
+    assert!(store.calls.is_empty());
+    assert_eq!(
+        reopened.snapshot_upload_step(&root, &new, &mut store, || 5)?,
+        UploadStep::PartConfirmed
+    );
+    assert_eq!(store.calls, [0]);
+    assert_eq!(store.inspected, 0);
+    Ok(())
+}
+
+#[test]
+fn reference_pages_count_missing_and_nonregular_without_reading_file_bytes()
+-> Result<(), Box<dyn std::error::Error>> {
+    use tg_core::SnapshotReferencePage;
+
+    let scratch = Scratch::create()?;
+    let db = scratch.path().join("reference-audit.db");
+    let queue = Queue::open(&db)?;
+    let root = scratch.path().join("snapshots");
+    for object in 1..=50 {
+        queue.enqueue(FIRST, object)?;
+    }
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 4,
+    };
+    let missing = queue.enqueue_snapshot_upload(&root, FIRST, 51, &b"abcd"[..], policy, || true)?;
+    let first_dir = root.join("1/2");
+    let missing_path = required(fs::read_dir(&first_dir)?.next())??.path();
+    let foreign_dir = root.join("2/2");
+    fs::create_dir_all(&foreign_dir)?;
+    fs::rename(
+        &missing_path,
+        foreign_dir.join(required(missing_path.file_name())?),
+    )?;
+    queue.enqueue_snapshot_upload(&root, FIRST, 52, &b"efgh"[..], policy, || true)?;
+    let not_regular = required(fs::read_dir(&first_dir)?.next())??.path();
+    fs::remove_file(&not_regular)?;
+    fs::create_dir(&not_regular)?;
+    queue.enqueue_snapshot_upload(&root, FIRST, 53, &b"ijkl"[..], policy, || true)?;
+    queue.enqueue_snapshot_upload(&root, OTHER, 1, &b"mnop"[..], policy, || true)?;
+    let first = queue.snapshot_reference_page(&root, FIRST, 0)?;
+    assert_eq!(
+        first,
+        SnapshotReferencePage {
+            jobs_examined: 50,
+            next_after: Some(50),
+            ..SnapshotReferencePage::default()
+        }
+    );
+    assert_eq!(
+        queue.snapshot_reference_page(&root, FIRST, required(first.next_after)?)?,
+        SnapshotReferencePage {
+            jobs_examined: 3,
+            regular_file: 1,
+            missing: 1,
+            not_regular: 1,
+            next_after: None,
+        }
+    );
+    assert_eq!(
+        queue.snapshot_reference_page(&root, OTHER, 0)?.regular_file,
+        1
+    );
+    assert_eq!(
+        queue
+            .snapshot_reference_page(&root.join("not-present"), FIRST, 50)?
+            .missing,
+        3
+    );
+    assert_eq!(required(queue.get(FIRST, missing)?)?.state, JobState::Ready);
+    assert!(not_regular.is_dir());
     Ok(())
 }

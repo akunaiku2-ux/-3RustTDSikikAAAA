@@ -180,7 +180,8 @@ impl Queue {
         let armed = now >= cooldown && cooldown != i64::MAX;
         require_one(tx.execute(
             "UPDATE jobs SET store_started=?1, state=?2,
-                 lease_until=CASE WHEN ?1 THEN lease_until ELSE NULL END
+                 lease_until=CASE WHEN ?1 THEN lease_until ELSE NULL END,
+                 guarded_claim=CASE WHEN ?1 THEN guarded_claim ELSE 0 END
              WHERE id=?3 AND generation=?4 AND state=?5 AND lease_until>?6
              AND checkpoint=?7 AND store_started=0",
             params![
