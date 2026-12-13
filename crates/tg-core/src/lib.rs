@@ -9,7 +9,8 @@ mod transfer;
 pub use manifest::{DEFAULT_PART_BYTES, DownloadError, Manifest, Part, publish_verified};
 pub use queue::{
     FolderEntry, Job, JobState, Lease, Queue, QueueError, QueueOverview, RecoveryStep, SearchHit,
-    SnapshotAudit, SnapshotIdle, SnapshotPolicy, SnapshotTick, Space, UploadStep,
+    SnapshotAudit, SnapshotIdle, SnapshotPolicy, SnapshotReferencePage, SnapshotTick, Space,
+    UploadStep,
 };
 pub use transfer::{PartStore, StoreError, StoreProof, TransferError, UploadPlan, UploadTarget};
 

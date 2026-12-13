@@ -3,9 +3,10 @@ use rusqlite::params;
 use std::fs;
 use std::io;
 use std::num::NonZeroUsize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const MAX_SAMPLE: usize = 128;
+const REFERENCE_PAGE: usize = 50;
 
 /// Read-only sample of a single private snapshot directory. Counts are not exact
 /// totals when truncated, and never authorize deletion or certify file integrity.
@@ -18,6 +19,17 @@ pub struct SnapshotAudit {
     pub staging: usize,
     pub unexpected: usize,
     pub truncated: bool,
+}
+
+/// Metadata-only observations of references on one page of jobs in a scope.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SnapshotReferencePage {
+    pub jobs_examined: usize,
+    pub regular_file: usize,
+    pub missing: usize,
+    pub not_regular: usize,
+    /// Opaque pagination cursor, not a file key or permission to modify a job.
+    pub next_after: Option<i64>,
 }
 
 impl Queue {
@@ -35,18 +47,9 @@ impl Queue {
         if space.account <= 0 || space.room <= 0 || budget.get() > MAX_SAMPLE {
             return Err(QueueError::InvalidInput.into());
         }
-        let account = root.join(space.account.to_string());
-        let room = account.join(space.room.to_string());
-        for dir in [root, &account, &room] {
-            match fs::symlink_metadata(dir) {
-                Ok(metadata) if metadata.is_dir() => (),
-                Ok(_) => return Err(QueueError::InvalidInput.into()),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    return Ok(SnapshotAudit::default());
-                }
-                Err(error) => return Err(error.into()),
-            }
-        }
+        let Some(room) = find_snapshot_room(root, space)? else {
+            return Ok(SnapshotAudit::default());
+        };
         let mut refs = self
             .db
             .prepare(
@@ -89,4 +92,79 @@ impl Queue {
         }
         Ok(sample)
     }
+
+    /// Scan the next 50 job slots in one account/room (pass zero for the first page).
+    /// Scope keys are loaded in one indexed query and released before filesystem I/O.
+    /// Report only file presence/type and a cursor; no hashing, repairs or clock changes.
+    /// Rows and filesystem are not a consistent snapshot. Re-read from zero to notice
+    /// changes on earlier pages. A regular file is not evidence of valid contents.
+    pub fn snapshot_reference_page(
+        &self,
+        root: &Path,
+        space: Space,
+        after: i64,
+    ) -> Result<SnapshotReferencePage, TransferError> {
+        if space.account <= 0 || space.room <= 0 || after < 0 {
+            return Err(QueueError::InvalidInput.into());
+        }
+        let mut jobs = self.reference_keys(space, after)?;
+        let more = jobs.len() > REFERENCE_PAGE;
+        jobs.truncate(REFERENCE_PAGE);
+        let mut page = SnapshotReferencePage {
+            jobs_examined: jobs.len(),
+            next_after: jobs.last().filter(|_| more).map(|(id, _)| *id),
+            ..SnapshotReferencePage::default()
+        };
+        let mut keys = jobs.into_iter().filter_map(|(_, key)| key).peekable();
+        if keys.peek().is_none() {
+            return Ok(page);
+        }
+        let room = find_snapshot_room(root, space)?;
+        for key in keys {
+            if !valid_snapshot_key(&key) {
+                return Err(QueueError::CorruptState.into());
+            }
+            let Some(room) = &room else {
+                page.missing += 1;
+                continue;
+            };
+            match fs::symlink_metadata(room.join(key)) {
+                Ok(metadata) if metadata.is_file() => page.regular_file += 1,
+                Ok(_) => page.not_regular += 1,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => page.missing += 1,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(page)
+    }
+
+    fn reference_keys(
+        &self,
+        space: Space,
+        after: i64,
+    ) -> Result<Vec<(i64, Option<String>)>, QueueError> {
+        let mut query = self.db.prepare(
+            "SELECT id, snapshot_key FROM jobs WHERE account=?1 AND space=?2 AND id>?3
+             ORDER BY id LIMIT ?4",
+        )?;
+        let rows = query.query_map(
+            params![space.account, space.room, after, REFERENCE_PAGE + 1],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        rows.collect::<Result<_, _>>().map_err(QueueError::from)
+    }
+}
+
+fn find_snapshot_room(root: &Path, space: Space) -> Result<Option<PathBuf>, TransferError> {
+    let account = root.join(space.account.to_string());
+    let room = account.join(space.room.to_string());
+    for dir in [root, &account, &room] {
+        match fs::symlink_metadata(dir) {
+            Ok(metadata) if metadata.is_dir() => (),
+            Ok(_) => return Err(QueueError::InvalidInput.into()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(Some(room))
 }

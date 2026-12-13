@@ -1001,3 +1001,65 @@ fn expired_undispatched_snapshot_is_reclaimed_without_inspection()
     assert_eq!(store.inspected, 0);
     Ok(())
 }
+
+#[test]
+fn reference_pages_count_missing_and_nonregular_without_reading_file_bytes()
+-> Result<(), Box<dyn std::error::Error>> {
+    use tg_core::SnapshotReferencePage;
+
+    let scratch = Scratch::create()?;
+    let db = scratch.path().join("reference-audit.db");
+    let queue = Queue::open(&db)?;
+    let root = scratch.path().join("snapshots");
+    for object in 1..=50 {
+        queue.enqueue(FIRST, object)?;
+    }
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 4,
+    };
+    let missing = queue.enqueue_snapshot_upload(&root, FIRST, 51, &b"abcd"[..], policy, || true)?;
+    let first_dir = root.join("1/2");
+    let missing_path = required(fs::read_dir(&first_dir)?.next())??.path();
+    let foreign_dir = root.join("2/2");
+    fs::create_dir_all(&foreign_dir)?;
+    fs::rename(&missing_path, foreign_dir.join(required(missing_path.file_name())?))?;
+    queue.enqueue_snapshot_upload(&root, FIRST, 52, &b"efgh"[..], policy, || true)?;
+    let not_regular = required(fs::read_dir(&first_dir)?.next())??.path();
+    fs::remove_file(&not_regular)?;
+    fs::create_dir(&not_regular)?;
+    queue.enqueue_snapshot_upload(&root, FIRST, 53, &b"ijkl"[..], policy, || true)?;
+    queue.enqueue_snapshot_upload(&root, OTHER, 1, &b"mnop"[..], policy, || true)?;
+    let first = queue.snapshot_reference_page(&root, FIRST, 0)?;
+    assert_eq!(
+        first,
+        SnapshotReferencePage {
+            jobs_examined: 50,
+            next_after: Some(50),
+            ..SnapshotReferencePage::default()
+        }
+    );
+    assert_eq!(
+        queue.snapshot_reference_page(&root, FIRST, required(first.next_after)?)?,
+        SnapshotReferencePage {
+            jobs_examined: 3,
+            regular_file: 1,
+            missing: 1,
+            not_regular: 1,
+            next_after: None,
+        }
+    );
+    assert_eq!(
+        queue.snapshot_reference_page(&root, OTHER, 0)?.regular_file,
+        1
+    );
+    assert_eq!(
+        queue
+            .snapshot_reference_page(&root.join("not-present"), FIRST, 50)?
+            .missing,
+        3
+    );
+    assert_eq!(required(queue.get(FIRST, missing)?)?.state, JobState::Ready);
+    assert!(not_regular.is_dir());
+    Ok(())
+}

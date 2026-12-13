@@ -3,7 +3,7 @@ mod audit;
 use super::{Lease, Queue, QueueError, READY, RUNNING, Space, UploadStep, require_one};
 use crate::transfer::CheckedPart;
 use crate::{Manifest, PartStore, TransferError, UploadPlan};
-pub use audit::SnapshotAudit;
+pub use audit::{SnapshotAudit, SnapshotReferencePage};
 use rusqlite::{OptionalExtension, params};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
