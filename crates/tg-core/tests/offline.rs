@@ -394,7 +394,8 @@ fn queue_overview_prioritizes_repair_attention_without_exposing_scope()
 }
 
 #[test]
-fn migrating_v8_keeps_active_snapshot_claim_conservative() -> Result<(), Box<dyn std::error::Error>> {
+fn migrating_v8_keeps_active_snapshot_claim_conservative() -> Result<(), Box<dyn std::error::Error>>
+{
     let scratch = Scratch::create()?;
     let path = scratch.path().join("queue.db");
     let old = rusqlite::Connection::open(&path)?;
