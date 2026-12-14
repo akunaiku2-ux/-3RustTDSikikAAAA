@@ -257,37 +257,27 @@ jobs:
           echo '- Committed `cargo fmt` output.' >> "$GITHUB_STEP_SUMMARY"
 
   diag-channel:
-    # Temporary probe: which failure channels are readable from an external client.
+    # Temporary: split the Rust gate into separate steps so the failing one is named,
+    # and surface its output through channels that do not need the log host.
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: write
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Emit a notice and push a marker
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: host-linux-x64
+          cache-bin: false
+      - name: cargo clippy
         run: |
           set -uo pipefail
-          echo '::notice title=Probe::notice channel works'
-          work=$(mktemp -d)
-          git -C "$work" init --quiet --initial-branch=ci-feedback
-          git -C "$work" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git -C "$work" config user.name 'github-actions[bot]'
-          git -C "$work" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          if git -C "$work" fetch --quiet --depth=1 origin ci-feedback 2>/dev/null; then
-            git -C "$work" reset --quiet --hard FETCH_HEAD
-          fi
-          mkdir -p "$work/reports"
-          printf 'probe %s\n' "$GITHUB_RUN_ID" > "$work/reports/probe-${GITHUB_RUN_ID}.txt"
-          git -C "$work" add -A
-          git -C "$work" commit --quiet --allow-empty -m "ci: probe ${GITHUB_RUN_ID}"
-          if git -C "$work" push --quiet "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:ci-feedback; then
-            echo '::notice title=Probe::push worked'
-          else
-            echo '::notice title=Probe::push failed'
-          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo clippy --workspace --all-targets --locked -- -D warnings > clippy.log 2>&1 ||
+            { grep -a -E '^(error|warning)' clippy.log | head -8 | while IFS= read -r l; do
+                echo "::notice title=clippy::$(printf '%s' "$l" | tr -cd 'A-Za-z0-9 .,:;_()[]/<>=!-+*#' | cut -c1-200)"; done
+              head -40 clippy.log; exit 1; }
 
   report:
     if: always() && !cancelled()
