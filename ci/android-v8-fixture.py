@@ -27,12 +27,12 @@ def create(path):
         assert db.execute('PRAGMA user_version').fetchone() == (8,)
 
 
-def verify(path, version=9):
+def verify(path, version=10):
     with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
         assert db.execute('PRAGMA user_version').fetchone() == (version,), 'unexpected schema version'
         assert db.execute('PRAGMA quick_check').fetchall() == [('ok',)], 'fixture integrity failed'
-        active_columns = columns + ', guarded_claim' if version == 9 else columns
-        expected = job + (0,) if version == 9 else job
+        active_columns = columns + ', guarded_claim' if version >= 9 else columns
+        expected = job + (0,) if version >= 9 else job
         assert db.execute(f'SELECT {active_columns} FROM jobs').fetchall() == [expected], (
             'migration changed the historical job or granted it a dispatch guard'
         )
