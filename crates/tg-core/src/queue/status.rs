@@ -12,10 +12,42 @@ pub enum QueueOverview {
     Completed,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct QueueCounts {
+    pub queued: i64,
+    pub previously_running: i64,
+    pub completed: i64,
+    pub needs_review: i64,
+    pub source_blocked: i64,
+}
+
 impl Queue {
-    /// A bounded summary using indexed existence probes; never reads identifiers or file metadata.
-    /// Does not change the scheduler clock, expire leases, or dispatch. A stored running state
-    /// may refer to an interrupted process; a queued state says nothing about cooldown.
+    /// Aggregate all durable job states without returning identifiers or file metadata.
+    /// This performs a database-wide count query. It does not change scheduler state, expire
+    /// leases, or dispatch. A stored running state may refer to an interrupted process.
+    pub fn counts(&self) -> Result<QueueCounts, QueueError> {
+        self.db
+            .query_row(
+                "SELECT COUNT(CASE WHEN state=?1 AND source_blocked=0 THEN 1 END),
+                        COUNT(CASE WHEN state=?2 THEN 1 END),
+                        COUNT(CASE WHEN state=?3 THEN 1 END),
+                        COUNT(CASE WHEN state=?4 THEN 1 END),
+                        COUNT(CASE WHEN state=?1 AND source_blocked=1 THEN 1 END)
+                 FROM jobs",
+                params![READY, RUNNING, DONE, REVIEW],
+                |row| {
+                    Ok(QueueCounts {
+                        queued: row.get(0)?,
+                        previously_running: row.get(1)?,
+                        completed: row.get(2)?,
+                        needs_review: row.get(3)?,
+                        source_blocked: row.get(4)?,
+                    })
+                },
+            )
+            .map_err(QueueError::from)
+    }
+
     pub fn overview(&self) -> Result<QueueOverview, QueueError> {
         let state = self.db.query_row(
             "SELECT CASE

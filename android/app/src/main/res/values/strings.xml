@@ -11,6 +11,7 @@
     <string name="queue_source_blocked">Offline queue: a local source needs repair.</string>
     <string name="queue_needs_review">Offline queue: a transfer needs review.</string>
     <string name="queue_completed">Offline queue: jobs completed.</string>
+    <string name="queue_counts">Waiting: %1$d · Previously active: %2$d · Complete: %3$d · Review: %4$d · Source repair: %5$d</string>
     <string name="file_probe_pick">Check a local file</string>
     <string name="file_probe_hint">Read-only check up to 16 MiB. Nothing is saved or uploaded.</string>
     <string name="file_probe_unavailable">No system file picker is available.</string>

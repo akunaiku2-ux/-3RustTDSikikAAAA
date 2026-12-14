@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executor
 import uniffi.tg_core.LocalStorageStatus
+import uniffi.tg_core.localQueueCounts
 import uniffi.tg_core.prepareLocalStorage
 
 class MainActivity : Activity() {
@@ -31,6 +32,7 @@ class MainActivity : Activity() {
 
     private lateinit var storageNotice: TextView
     private lateinit var queueSummary: TextView
+    private lateinit var queueCounts: TextView
     private lateinit var retryStorageButton: Button
     private var openingStorage = false
 
@@ -45,6 +47,10 @@ class MainActivity : Activity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         queueSummary = TextView(this).apply {
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        queueCounts = TextView(this).apply {
             gravity = Gravity.CENTER
             visibility = View.GONE
         }
@@ -76,6 +82,10 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = inset })
+            addView(queueCounts, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = inset / 2 })
             addView(retryStorageButton, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -98,6 +108,7 @@ class MainActivity : Activity() {
         openingStorage = true
         retryStorageButton.visibility = View.GONE
         queueSummary.visibility = View.GONE
+        queueCounts.visibility = View.GONE
         storageNotice.setText(R.string.storage_opening)
         scope.launch {
             val status = withContext(Dispatchers.IO) { openStorage() }
@@ -110,6 +121,7 @@ class MainActivity : Activity() {
                 LocalStorageStatus.READY_COMPLETED -> R.string.queue_completed
                 LocalStorageStatus.UNAVAILABLE, LocalStorageStatus.UNSUPPORTED_SCHEMA -> null
             }
+            val counts = if (summary == null) null else withContext(Dispatchers.IO) { loadQueueCounts() }
             openingStorage = false
             when {
                 status == LocalStorageStatus.UNSUPPORTED_SCHEMA -> {
@@ -123,6 +135,17 @@ class MainActivity : Activity() {
                     storageNotice.setText(R.string.storage_ready)
                     queueSummary.setText(summary)
                     queueSummary.visibility = View.VISIBLE
+                    if (counts != null) {
+                        queueCounts.text = getString(
+                            R.string.queue_counts,
+                            counts.queued,
+                            counts.previouslyRunning,
+                            counts.completed,
+                            counts.needsReview,
+                            counts.sourceBlocked,
+                        )
+                        queueCounts.visibility = View.VISIBLE
+                    }
                 }
             }
         }
@@ -180,12 +203,20 @@ class MainActivity : Activity() {
         outState.putBoolean(PICKER_PENDING, pickerPending)
     }
 
+    private fun localDatabasePath(): String = getDatabasePath("offline.db").apply {
+        parentFile?.mkdirs()
+    }.absolutePath
+
     private suspend fun openStorage(): LocalStorageStatus = try {
-        prepareLocalStorage(getDatabasePath("offline.db").apply {
-            parentFile?.mkdirs()
-        }.absolutePath)
+        prepareLocalStorage(localDatabasePath())
     } catch (_: LinkageError) {
         LocalStorageStatus.UNAVAILABLE
+    }
+
+    private suspend fun loadQueueCounts() = try {
+        localQueueCounts(localDatabasePath())
+    } catch (_: LinkageError) {
+        null
     }
 
     override fun onDestroy() {

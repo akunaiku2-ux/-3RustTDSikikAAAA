@@ -10,6 +10,7 @@
     <string name="queue_source_blocked">Antrean offline: sumber lokal perlu diperbaiki.</string>
     <string name="queue_needs_review">Antrean offline: transfer perlu ditinjau.</string>
     <string name="queue_completed">Antrean offline: pekerjaan selesai.</string>
+    <string name="queue_counts">Menunggu: %1$d · Tercatat aktif: %2$d · Selesai: %3$d · Tinjau: %4$d · Perbaiki sumber: %5$d</string>
     <string name="file_probe_pick">Periksa file lokal</string>
     <string name="file_probe_hint">Pemeriksaan baca-saja hingga 16 MiB. Tidak ada yang disimpan atau diunggah.</string>
     <string name="file_probe_unavailable">Pemilih file sistem tidak tersedia.</string>

@@ -4,7 +4,7 @@ use std::io::{self, Cursor};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tg_core::{
-    DownloadError, JobState, Manifest, Part, Queue, QueueError, QueueOverview, Space,
+    DownloadError, JobState, Manifest, Part, Queue, QueueCounts, QueueError, QueueOverview, Space,
     publish_verified, publish_verified_cancellable,
 };
 
@@ -401,6 +401,48 @@ fn queue_overview_is_read_only_and_reports_stored_state_not_live_execution()
     assert!(queue.claim(13, 1)?.is_none());
     assert_eq!(queue.overview()?, QueueOverview::NeedsReview);
     assert_eq!(required(queue.get(FIRST, id)?)?.state, JobState::Done);
+    Ok(())
+}
+
+#[test]
+fn queue_counts_are_aggregated_and_do_not_change_scheduler_state()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("queue.db");
+    let queue = Queue::open(&path)?;
+    let ids: Vec<_> = (1..=5)
+        .map(|object| queue.enqueue(FIRST, object))
+        .collect::<Result<_, _>>()?;
+    let db = rusqlite::Connection::open(&path)?;
+    db.execute("UPDATE jobs SET state=1, lease_until=50 WHERE id=?1", [ids[1]])?;
+    db.execute("UPDATE jobs SET state=2 WHERE id=?1", [ids[2]])?;
+    db.execute("UPDATE jobs SET state=3 WHERE id=?1", [ids[3]])?;
+    db.execute(
+        "UPDATE jobs SET snapshot_key=lower(hex(randomblob(16))), source_blocked=1 WHERE id=?1",
+        [ids[4]],
+    )?;
+    let before: (i64, i64) = db.query_row(
+        "SELECT last_clock, cooldown_until FROM gate WHERE singleton=1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+
+    assert_eq!(
+        queue.counts()?,
+        QueueCounts {
+            queued: 1,
+            previously_running: 1,
+            completed: 1,
+            needs_review: 1,
+            source_blocked: 1,
+        }
+    );
+    let after: (i64, i64) = db.query_row(
+        "SELECT last_clock, cooldown_until FROM gate WHERE singleton=1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert_eq!(before, after);
     Ok(())
 }
 
