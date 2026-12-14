@@ -281,6 +281,15 @@ test "$(adb exec-out run-as "$pkg" head -c 15 databases/offline.db)" = 'SQLite f
 
 echo '::notice title=Android startup smoke::First launch reached ready and created private SQLite'
 
+# The prune marker is written by the Kotlin caller after the UniFFI/Rust prune
+# returns, so its shape proves the call crossed the FFI boundary into SQLite.
+stage=prune-marker
+if [[ "$api" == 35 ]]; then
+    marker=$(timeout 5 adb exec-out run-as "$pkg" cat databases/prune-status.txt)
+    [[ "$marker" =~ ^outcome=pruned\ removed=[0-9]+\ inconsistent=[0-9]+$ ]]
+    echo '::notice title=Android startup smoke::Folder prune crossed the FFI boundary and reported counts'
+fi
+
 stage=force-stop
 adb shell am force-stop "$pkg"
 if adb shell pidof "$pkg"; then
@@ -393,16 +402,16 @@ timeout 10 adb shell -T "run-as $pkg tee databases/offline.db" < "$work/legacy-v
 legacy_inode=$(db_identity)
 stage=legacy-v8-first-open
 open_and_check previously-active
-stage=legacy-v9-reopen
+stage=legacy-v10-reopen
 adb shell am force-stop "$pkg"
 open_and_check previously-active
 test "$(db_identity)" = "$legacy_inode"
-stage=legacy-v9-verify
+stage=legacy-v10-verify
 adb shell am force-stop "$pkg"
 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
-adb exec-out run-as "$pkg" cat databases/offline.db > "$work/migrated-v9.sqlite"
-python3 ci/android-v8-fixture.py verify "$work/migrated-v9.sqlite"
-echo '::notice title=Android SQLite migration::v8 job, checkpoint, lease and cooldown preserved on v9 startup and reopen'
+adb exec-out run-as "$pkg" cat databases/offline.db > "$work/migrated-v10.sqlite"
+python3 ci/android-v8-fixture.py verify "$work/migrated-v10.sqlite"
+echo '::notice title=Android SQLite migration::v8 job, checkpoint, lease and cooldown preserved on v10 startup and reopen'
 
 for mode in completed queued source-blocked review; do
     stage="fixture-import-$mode"
@@ -527,17 +536,17 @@ timeout 10 adb shell am force-stop "$pkg"
 test "$before_replace" = "$(db_identity)"
 timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
 if [[ -n "$upgrade" ]]; then
-    stage=offline-upgrade-verify-v9
-    timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db > "$work/after-upgrade-v9.sqlite"
-    python3 ci/android-v8-fixture.py verify "$work/after-upgrade-v9.sqlite"
+    stage=offline-upgrade-verify-v10
+    timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db > "$work/after-upgrade-v10.sqlite"
+    python3 ci/android-v8-fixture.py verify "$work/after-upgrade-v10.sqlite"
     # A second launch must reuse the same file and must not rerun the migration.
     open_and_check previously-active
     timeout 10 adb shell am force-stop "$pkg"
     test "$before_replace" = "$(db_identity)"
     timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
-    test "$(sha256sum < "$work/after-upgrade-v9.sqlite")" = \
+    test "$(sha256sum < "$work/after-upgrade-v10.sqlite")" = \
         "$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
-    echo '::notice title=Android upgrade migration::v8 retained before first launch; v9 preserved legacy job, checkpoint, lease and cooldown on reopen'
+    echo '::notice title=Android upgrade migration::v8 retained before first launch; v10 preserved legacy job, checkpoint, lease and cooldown on reopen'
 else
     test "$before_replace_sha" = "$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
 fi
@@ -555,14 +564,14 @@ printf '::notice title=Android replace install::Version %s to %s installed in pl
     echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
     echo '- A blocked path remained unavailable on retry. Retrying after restoring the file returned to ready with the same database and app process.'
     echo '- Unsupported schema showed a distinct message without retry or queue details, leaving the SQLite bytes and inode unchanged.'
-    echo '- Migrated synthetic v8 SQLite to v9 and reopened: the prior job, checkpoint, lease and cooldown were preserved; no dispatch guard was added.'
+    echo '- Migrated synthetic v8 SQLite to v10 and reopened: the prior job, checkpoint, lease and cooldown were preserved; no dispatch guard was added.'
     echo '- Queue overview check: empty, completed, queued, source-blocked/review priority, and hidden fixture identifiers.'
     echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
     echo '- Rotation: fresh Activity UI, restored review summary, picker cancellation and repeat selection in the same process and database.'
     printf -- '- Installed in place without uninstalling (versionCode `%s` to `%s`, replacement SHA-256 `%s`). SQLite identity and bytes retained before first launch; transient picker result reset.\n' \
         "$base_version" "$replace_version" "$replace_sha"
     if [[ -n "$upgrade" ]]; then
-        echo '- After APK upgrade the synthetic v8 database migrated to v9 in place, preserving legacy job, plan, checkpoint, lease and cooldown; reopened unchanged.'
+        echo '- After APK upgrade the synthetic v8 database migrated to v10 in place, preserving legacy job, plan, checkpoint, lease and cooldown; reopened unchanged.'
     else
         echo '- Same-version replacement retained the SQLite bytes and review summary after launch.'
     fi

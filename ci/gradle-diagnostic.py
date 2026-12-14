@@ -45,6 +45,20 @@ for marker, detail in (
     if re.search(marker, section, re.I):
         print(f"::error title=Gradle repository detail::{detail}")
 
+# Lint reports errors as "<path>:<line>: Error: <text> [Rule]". Emit only the file
+# name, the line and the rule id, so a failing gate names the rule without dumping
+# source text, absolute paths or the whole report.
+lint_seen = set()
+for line in text.splitlines():
+    lint = re.search(r"([A-Za-z0-9_.-]+\.(?:xml|kt|kts|pro|java)):(\d+): (?:Error|Warning): .*?\[([A-Za-z0-9_]+)\]\s*$", line)
+    if not lint:
+        continue
+    key = (lint[1], lint[2], lint[3])
+    if key in lint_seen:
+        continue
+    lint_seen.add(key)
+    print(f"::error title=Lint rule::{lint[3]} at {lint[1]}:{lint[2]}")
+
 # Compiler output is from the checked-out sources plus generated bindings. Expose
 # only known classifications, not filenames, source text, or paths from the log.
 for marker in (
@@ -68,6 +82,7 @@ for line in text.splitlines():
     match = re.search(r"\b(MainActivity|tg_core)\.kt:(\d+):\d+.*Unresolved reference '([a-zA-Z][a-zA-Z0-9_]{0,50})'", line)
     if match and match[3] in {
         "uniffi", "tg_core", "LocalStorageStatus", "prepareLocalStorage",
+        "pruneEmptyFolders", "FolderPruneOutcome", "FolderPruneResult", "StoragePrune",
         "kotlinx", "Dispatchers", "asCoroutineDispatcher", "CoroutineScope",
         "CancellableContinuation", "InternalCoroutinesApi", "Build", "value", "entries",
         "Native", "Structure", "Library", "Callback", "Pointer", "sun", "jna",

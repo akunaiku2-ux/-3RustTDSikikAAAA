@@ -50,7 +50,9 @@ cargo run --locked --release -p tg-core --features bindgen --bin tgcloud-bindgen
     "$PWD/target/$target/release/libtg_core.so"
 # Verify the generated API is where the handwritten call expects it.
 grep -REq '^package uniffi\.tg_core$' android/app/build/rust-kotlin
-grep -REq 'suspend fun[[:space:]]+`?prepareLocalStorage`?' android/app/build/rust-kotlin
+for symbol in prepareLocalStorage pruneEmptyFolders; do
+    grep -REq "suspend fun[[:space:]]+\`?${symbol}\`?\(" android/app/build/rust-kotlin
+done
 
 version=9.7.1
 sha256=acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a

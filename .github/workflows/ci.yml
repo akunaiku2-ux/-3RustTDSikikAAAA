@@ -27,6 +27,11 @@ on:
       - 'ci/stage-android-bridge.sh'
       - 'ci/test-android-arm64-device-smoke.sh'
       - 'ci/test-android-gradle-retry.sh'
+      - 'ci/sanitize-failure-log.sh'
+      - 'ci/test-sanitize-failure-log.sh'
+      - 'ci/test-failure-report-redaction.sh'
+      - 'ci/test-android-strings.py'
+      - 'ci/publish-failure-report.sh'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
@@ -69,6 +74,8 @@ jobs:
               ci/android-arm64-device-smoke.sh ci/apk-max-bytes.txt ci/apk-verify.sh ci/build-android-debug.sh \
               ci/gradle-diagnostic.py ci/run-android-gradle.sh ci/stage-android-bridge.sh \
               ci/test-android-arm64-device-smoke.sh ci/test-android-gradle-retry.sh \
+              ci/publish-failure-report.sh ci/sanitize-failure-log.sh ci/test-sanitize-failure-log.sh \
+              ci/test-failure-report-redaction.sh ci/test-android-strings.py \
               Cargo.toml Cargo.lock rust-toolchain.toml .github/workflows/ci.yml || status=$?
             case "$status" in
               0) android=false ;;
@@ -81,6 +88,12 @@ jobs:
         run: bash ci/test-android-gradle-retry.sh
       - name: Test ARM64 device verifier with fixture commands
         run: bash ci/test-android-arm64-device-smoke.sh
+      - name: Test the failure-report line filter with real log shapes
+        run: bash ci/test-sanitize-failure-log.sh
+      - name: Test that a published report carries no credentials or query strings
+        run: bash ci/test-failure-report-redaction.sh
+      - name: Check Android string parity before lint runs
+        run: python3 ci/test-android-strings.py
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: host-linux-x64
@@ -116,11 +129,13 @@ jobs:
           export PATH="$HOME/.cargo/bin:$PATH"
           status=0
           echo '## Rust gate results' >> "$GITHUB_STEP_SUMMARY"
+          # The runner invokes this step with `bash -e`, so a failing gate must be
+          # caught by an `if` condition; otherwise the step exits before the failure
+          # log is written and the report publisher has nothing to send.
           for step in 'cargo clippy --workspace --all-targets --locked -- -D warnings' \
                       'cargo test --workspace --locked' \
                       'cargo build --workspace --locked'; do
-            eval "$step" > "$log" 2>&1
-            status=$?
+            if eval "$step" > "$log" 2>&1; then status=0; else status=$?; fi
             echo "- gate \`${step}\`: exit ${status}" >> "$GITHUB_STEP_SUMMARY"
             if (( status != 0 )); then
               # Keep the whole capture for the report publisher, not only a count.
@@ -136,8 +151,8 @@ jobs:
               head -60 rust-failure.log
               echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             # Notices are readable even where the job log host is not reachable.
-            grep -a -E '^(error|warning|test |failures:|---- |thread |assert)' rust-failure.log |
-              head -6 | while IFS= read -r line; do
+            { grep -a -E '^(error|warning|test |failures:|---- |thread |assert)' rust-failure.log ||
+                true; } | head -6 | while IFS= read -r line; do
                 clean=$(printf '%s' "$line" | tr -cd 'A-Za-z0-9 .,:;_()\\[\\]/<>=!-+*#' | cut -c1-240)
                 echo "::notice title=Rust diag::${clean}"
               done

@@ -54,6 +54,7 @@ internal sealed interface ProbeState {
 internal fun StorageStartupScreen(
     noticeRes: Int,
     summaryRes: Int?,
+    pruneText: String?,
     retryVisible: Boolean,
     onRetry: () -> Unit,
     pickEnabled: Boolean,
@@ -114,6 +115,16 @@ internal fun StorageStartupScreen(
                                 color = colors.textSecondary,
                                 textAlign = TextAlign.Center,
                             ),
+                        )
+                    }
+                    if (pruneText != null) {
+                        Spacer(Modifier.height(12.dp))
+                        BasicText(
+                            pruneText,
+                            style = typography.caption.copy(textAlign = TextAlign.Center),
+                            modifier = Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
                         )
                     }
                     if (retryVisible) {

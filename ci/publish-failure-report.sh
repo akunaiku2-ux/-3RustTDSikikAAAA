@@ -3,7 +3,8 @@
 #
 # Public job logs live on a host that some clients cannot reach, so a failing gate
 # copies its own diagnostics into reports/<run_id>.md on one dedicated branch. Only
-# the 30 newest reports are kept. The script never runs for fork pull requests, never
+# the 30 newest reports are kept. The escaping/redaction order matters: the report
+# is fenced, so filtering must not import log lines that break the fence. The script never runs for fork pull requests, never
 # writes another repository, and refuses an empty or missing input.
 set -Eeuo pipefail
 
@@ -14,16 +15,15 @@ report=${1:?Path to the failing step log required}
 branch=ci-feedback
 limit=30
 
-# Keep diagnostics, drop progress spam, then redact anything token-like.
-sanitize() {
-    grep -a -E '^([A-Za-z0-9_./-]+\.[A-Za-z0-9]+:[0-9]+:[0-9]+|\s*[0-9]*\s*\|.*|error|warning|note|help|test .* FAILED|\.\.\.| *= )' || true
-}
+# The line filter lives in its own script so it can be tested offline.
+sanitizer="$(dirname "$0")/sanitize-failure-log.sh"
 
 redact() {
     sed -E \
         -e 's/gh[pousr]_[A-Za-z0-9]{16,}/[REDACTED]/g' \
         -e 's/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/[REDACTED]/g' \
-        -e 's/[0-9]{6}:[A-Za-z0-9_-]{30,}/[REDACTED]/g'
+        -e 's/[0-9]{6}:[A-Za-z0-9_-]{30,}/[REDACTED]/g' \
+        -e "s#(https?://[^[:space:]'\"]*)\\?[^[:space:]'\"]*#\\1?[REDACTED]#g"
 }
 
 fence() {
@@ -54,12 +54,20 @@ git -C "$work" commit --quiet --allow-empty --message 'ci: initialize feedback r
     printf -- '- Commit: %s\n' "${GITHUB_SHA:-unknown}"
     printf -- '- Gate: %s\n\n' "${FAILED_GATE:-unknown}"
     fence
-    sanitize <"$report" | redact | head -200
+    bash "$sanitizer" <"$report" | redact | head -200
     fence
 } >"$work/reports/${GITHUB_RUN_ID}.md"
 # Numeric file names sort chronologically; keep the newest `limit` reports.
-ls -1 "$work/reports" | sort -r | tail -n +$((limit + 1)) | while IFS= read -r old; do
+# Non-numeric names (manual probes, fixtures) are never counted and never kept:
+# they are not real runs and they would sort ahead of the newest reports.
+# `grep` returns 1 when nothing matches; under `pipefail` that would abort the
+# publisher exactly when the directory is already clean.
+{ ls -1 "$work/reports" | grep -E '^[0-9]+\.md$' || true; } | sort -r \
+    | tail -n +$((limit + 1)) | while IFS= read -r old; do
     git -C "$work" rm --quiet "reports/$old" 2>/dev/null || rm -f "$work/reports/$old"
+done
+{ ls -1 "$work/reports" | grep -Ev '^[0-9]+\.md$' || true; } | while IFS= read -r stray; do
+    git -C "$work" rm --quiet "reports/$stray" 2>/dev/null || rm -f "$work/reports/$stray"
 done
 git -C "$work" add -A
 git -C "$work" commit --quiet --message "ci: report for run ${GITHUB_RUN_ID}" --allow-empty

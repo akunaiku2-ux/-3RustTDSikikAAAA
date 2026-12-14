@@ -31,3 +31,39 @@
 - 2026-12-14 — Tambah pagination pencarian lokal berdasarkan object ID tanpa mengubah perilaku API halaman pertama atau skema; cursor terikat secara kontraktual pada scope dan query yang sama, bukan snapshot.
 - 2026-12-14 — Pin KGP 2.4.21 lewat `id("org.jetbrains.kotlin.android") version "2.4.21" apply false` di blok plugins tingkat atas (bukan `buildscript.dependencies`, yang dilarang Gradle 9 selama pluginManagement memakai `exclusiveContent`): AGP 9.5.3 memakai KGP bawaan 2.2.10 sementara plugin Compose mensyaratkan kompiler yang sama; tanpa pin, aplikasi plugin mati dengan `NoClassDefFoundError: com/android/build/gradle/api/BaseVariant` (classloader terpisah).
 - 2026-12-14 — kotlin-stdlib dan org.jetbrains:annotations dipindah ke mirror `gradlePluginPortal` lewat `exclusiveContent` (tanpa `buildscript.repositories`, sehingga legal di Gradle 9.7.1): Maven Central memberi 429 pada IP runner shared pada artefak JVM terpanas selama jam sibuk; retry CI tetap jaring pengaman.
+
+## 2026-12-14 — Prune folder diekspor ke Android dan kegagalannya tidak samar
+
+`prune_empty_folders` kini dipanggil aplikasi saat storage siap, bukan hanya tersedia di Rust. Hasil dipetakan oleh fungsi murni `classify_prune` agar `InvalidInput`, `UnsupportedSchema`, dan error storage tidak pernah dilaporkan sebagai sukses; hitungan hanya terisi saat transaksi commit. Pemanggilan ini idempoten dan tidak menghapus file, jadi aman dijalankan tiap startup dan setelah aksi hapus folder nanti.
+
+## 2026-12-14 — Laporan kegagalan CI harus memuat penyebab Gradle
+
+Laporan `ci-feedback` untuk build Gradle sempat berupa blok kode kosong karena filter baris hanya mengenal format Rust. Penyaring dipisah ke `ci/sanitize-failure-log.sh`, menyalin blok "* What went wrong" Gradle apa adanya, dan diuji fixture. Redaksi juga membuang query string URL karena laporan bersifat publik. Aturan ini berlaku untuk semua gate, bukan hanya Rust. Hanya `reports/<run_id>.md` numerik yang dihitung terhadap batas 30; nama lain adalah penanda probe dan dibuang agar tidak menggeser laporan nyata.
+
+## 2026-12-14 — Paritas string diperiksa di host sebelum lint
+
+Lint gagal pada `MissingTranslation` hanya setelah Gradle penuh berjalan dan artefak laporannya tidak selalu dapat diunduh. `ci/test-android-strings.py` membandingkan himpunan nama string dan placeholder antara `values` dan setiap `values-*` di `verify`, sehingga kekurangan terjemahan disebut dalam hitungan detik. Panduan `ci/gradle-diagnostic.py` juga menyebut id aturan lint dan lokasinya.
+
+## 2026-12-14 — Hapus folder memindahkan anak, bukan menghapus file
+
+`Queue::delete_folder` tidak pernah menghapus atau me-reparent anak secara diam-diam ke root: anak langsung pindah ke induk folder yang dihapus, sehingga hapus folder akar = anak ke akar. Induk yang hilang/self-parent ditolak sebagai `CorruptState` daripada ditebak. `entries` tidak punya trigger delete, jadi hapus kota judul di-rebuild dalam transaksi yang sama. `move_folder` menolak siklus dan induk lintas-scope; `folder_path` menolak rantai rusak.
+
+## 2026-12-14 — FFI folder di modul terpisah dari `bridge.rs`
+
+Operasi folder diekspor lewat `folders_bridge.rs` supaya permukaan status penyimpanan (`bridge.rs`) tidak berubah dan dua sesi Compose yang sedang menulis ulang file itu tidak berkonflik. Semua hasil memakai satu enum `FolderOpOutcome`; tidak ada path, error SQLite, atau panic yang menyeberang.
+
+## 2026-12-14 — Kegagalan Rust di CI harus meninggalkan `rust-failure.log`
+
+Runner menjalankan step dengan `bash -e`, jadi `eval` yang gagal menghentikan step sebelum log ditulis; perbaikan loop gate memakai kondisi `if` agar `FAILED_GATE` dan `ci-feedback` terisi. Ini menutup penyebab "exit code 101 tanpa pesan" yang berulang di beberapa sesi.
+
+## 2026-12-14 — Oplog offline v10 memakai LWW per field dengan tombstone eksplisit
+
+Skema v10 menambah `sync_ops/sync_fields/sync_objects/sync_checkpoints` dan `Queue::apply_sync_ops`. Keputusan yang mengikat implementasi berikutnya: (1) log append-only (trigger menolak update identitas dan delete), idempoten per `op_id`; (2) konvergensi lewat total order `(hlc, writer)`, bukan wall-clock atau urutan datang; (3) `Rename` dan `Move` field terpisah sehingga tidak saling menimpa; (4) `Delete` menulis tombstone presence, dan hanya `Put` dengan clock lebih tinggi yang bisa menghidupkan objek; (5) proyeksi masuk ke `entries` supaya FTS/folder/prune yang ada langsung berlaku; (6) batch dengan satu op tidak valid ditolak utuh tanpa mengonsumsi `op_id`. Ini format internal, belum kompatibilitas eksternal; adapter kanal Telegram dan GC tombstone tetap belum ada.
+
+## 2026-12-14 — Batas FFI sinkron memakai satu validator bersama
+
+`sync_bridge.rs` tidak menyalin aturan validasi queue: ia memeriksa panjang `op_id`/`writer` (16/32 byte) di `parse_operation` murni lalu memanggil `validate_op` yang sama (`validate_sync_op` di root). `apply_sync_ops` menerima batch dan mengembalikan `SyncApplyResult` dengan hitungan `u32` terjenuh (aman atas 32-bit Android) serta `FolderOpOutcome`; `success` hanya berarti batch valid diterapkan, belum berarti setiap op mengubah proyeksi. Panic dan error storage dipetakan ke `Unavailable`/varian outcome, tidak pernah sebagai teks. Modul dipisah dari `bridge.rs` agar tidak bentrok dengan sesi Compose #25/#27; pemanggil Kotlin belum ada.
+
+## 2026-12-14 — Prune ikut layar Compose, bukan panel platform-widget
+
+Setelah #27 men-merge layar Compose, pemanggilan `prune_empty_folders` di `MainActivity` tidak lagi memakai `TextView` melainkan state Compose `pruneText: String?` yang diisi `runPrune()` setelah storage siap dan ditampilkan `StorageStartupScreen` dengan `liveRegion` polite. Teks/plural string dan aturan visibilitas tidak berubah, dan marker `databases/prune-status.txt` tetap ditulis oleh `StoragePrune.prune` sehingga smoke tidak perlu diubah. Konflik `docs/DECISION_LOG.md` diselesaikan dengan mempertahankan butir keputusan `main` lalu menambahkan entri sesi.

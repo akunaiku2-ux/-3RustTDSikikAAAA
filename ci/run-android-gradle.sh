@@ -104,13 +104,15 @@ if [[ "$online" == true && "$first_status" == 1 ]] && retryable_failure "$log"; 
 fi
 
 # A repository rate limit can hit any artifact, not only the buildscript classpath.
-# It is transient, so retry the same command once after a bounded pause. Compilation,
+# It is transient, so retry the same command once after a bounded pause. The pause
+# is a minute because Maven Central rate limits are per-source and 30 seconds is
+# demonstrably not enough to clear one. Compilation,
 # lint and test failures are never retried.
 if [[ "$online" == true && "$first_status" == 1 ]] &&
     grep -Eiq 'status( code)?[[:space:]]+429([^0-9]|$)' "$log" &&
     ! grep -Eq '(^e:|Execution failed for task)' "$log"; then
-    echo '::warning title=Gradle repository status::A repository answered HTTP 429; waiting 30 seconds before one retry'
-    sleep 30
+    echo '::warning title=Gradle repository status::A repository answered HTTP 429; waiting 60 seconds before one retry'
+    sleep 60
     if run_gradle "$log.ratelimit" "$@"; then
         exit 0
     else

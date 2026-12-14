@@ -14,6 +14,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import uniffi.tg_core.FolderPruneOutcome
 import uniffi.tg_core.LocalStorageStatus
 import uniffi.tg_core.prepareLocalStorage
 
@@ -27,6 +29,7 @@ class MainActivity : ComponentActivity() {
 
     private var noticeRes by mutableStateOf(R.string.storage_opening)
     private var summaryRes by mutableStateOf<Int?>(null)
+    private var pruneText by mutableStateOf<String?>(null)
     private var retryVisible by mutableStateOf(false)
     private var pickEnabled by mutableStateOf(true)
     private var probe by mutableStateOf<ProbeState>(ProbeState.Hint)
@@ -39,6 +42,7 @@ class MainActivity : ComponentActivity() {
             StorageStartupScreen(
                 noticeRes = noticeRes,
                 summaryRes = summaryRes,
+                pruneText = pruneText,
                 retryVisible = retryVisible,
                 onRetry = ::refreshStorage,
                 pickEnabled = pickEnabled,
@@ -54,6 +58,7 @@ class MainActivity : ComponentActivity() {
         openingStorage = true
         retryVisible = false
         summaryRes = null
+        pruneText = null
         noticeRes = R.string.storage_opening
         scope.launch {
             val status = withContext(Dispatchers.IO) { openStorage() }
@@ -78,7 +83,36 @@ class MainActivity : ComponentActivity() {
                 else -> {
                     noticeRes = R.string.storage_ready
                     summaryRes = summary
+                    runPrune()
                 }
+            }
+        }
+    }
+
+    // The prune runs after the storage probes so a failed prune cannot hide a
+    // storage problem, and it is the only place the app deletes anything.
+    private fun runPrune() {
+        scope.launch {
+            val database = databaseFile()
+            val result = withContext(Dispatchers.IO) { StoragePrune.prune(database) }
+            pruneText = when (result.outcome) {
+                FolderPruneOutcome.PRUNED -> {
+                    if (result.foldersRemoved == 0u) {
+                        getString(R.string.prune_none)
+                    } else {
+                        resources.getQuantityString(
+                            R.plurals.prune_removed,
+                            result.foldersRemoved.toInt(),
+                            result.foldersRemoved.toInt(),
+                        )
+                    }
+                }
+                FolderPruneOutcome.INVALID_SCOPE -> getString(R.string.prune_invalid_scope)
+                // A schema or database problem is already reported by the storage
+                // notice; the prune line stays hidden instead of repeating it.
+                FolderPruneOutcome.UNSUPPORTED_SCHEMA,
+                FolderPruneOutcome.UNAVAILABLE,
+                -> null
             }
         }
     }
@@ -134,9 +168,11 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(PICKER_PENDING, pickerPending)
     }
 
-    private fun localDatabasePath(): String = getDatabasePath("offline.db").apply {
+    private fun databaseFile(): File = getDatabasePath("offline.db").apply {
         parentFile?.mkdirs()
-    }.absolutePath
+    }
+
+    private fun localDatabasePath(): String = databaseFile().absolutePath
 
     private suspend fun openStorage(): LocalStorageStatus = try {
         prepareLocalStorage(localDatabasePath())
