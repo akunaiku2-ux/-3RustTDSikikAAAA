@@ -38,8 +38,7 @@ impl Queue {
         let anchored = anchored_folders(&folders);
         let inconsistent_folders = folders.len() - anchored.len();
 
-        let mut children: HashMap<i64, usize> =
-            folders.keys().map(|object| (*object, 0)).collect();
+        let mut children: HashMap<i64, usize> = folders.keys().map(|object| (*object, 0)).collect();
         for row in rows.iter().filter(|row| !row.is_folder) {
             if let Some(count) = row.parent.and_then(|parent| children.get_mut(&parent)) {
                 *count += 1;
