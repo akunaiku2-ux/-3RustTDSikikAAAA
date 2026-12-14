@@ -14,6 +14,13 @@ if [[ $MODE == compiler || ( $MODE == retry-compiler && $1 == --refresh-dependen
     printf "* What went wrong:\nExecution failed for task ':app:compileDebugKotlin'.\ne: Unresolved reference\n"
     exit 7
 fi
+if [[ $MODE == embeddable ]]; then
+    if [[ $1 == --refresh-dependencies ]]; then
+        exit 0
+    fi
+    printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.0.\n"
+    exit 1
+fi
 if [[ $MODE == unrelated ]]; then
     printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve example:unrelated:2.4.0.\n"
     exit 1
@@ -53,6 +60,7 @@ verify unrelated 1 1
 verify retry-success 0 2
 verify retry-still-missing 1 2
 verify retry-compiler 7 2
+verify embeddable 0 2
 cat > "$work/sleep" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$SLEEPS"
@@ -67,12 +75,15 @@ for mode in rate-limit-success rate-limit-failure; do
         --project-dir android :app:assembleDebug > "$work/$mode.out" || status=$?
     if [[ "$mode" == rate-limit-success ]]; then
         test "$status" = 0
+        test "$(cat "$SLEEPS")" = 20
+        test "$(wc -l < "$CALLS")" = 2
     else
         test "$status" = 1
         grep -Fq '::error title=Gradle repository status::HTTP 429' "$work/$mode.out"
+        # The repeated rate limit earns one longer backoff and a third attempt.
+        test "$(cat "$SLEEPS")" = $'20\n60'
+        test "$(wc -l < "$CALLS")" = 3
     fi
-    test "$(cat "$SLEEPS")" = 20
-    test "$(wc -l < "$CALLS")" = 2
     test "$(head -n 1 "$CALLS")" = "$(tail -n 1 "$CALLS")"
     ! grep -q -- '--refresh-dependencies' "$CALLS"
 done
