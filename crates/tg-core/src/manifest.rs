@@ -163,6 +163,10 @@ pub(crate) fn check_cancel(keep_going: &mut impl FnMut() -> bool) -> Result<(), 
 // An interrupted syscall is retryable, but every retry must observe cancellation.
 pub(crate) fn read_cancellable(
     reader: &mut impl Read,
+// Interrupted reads have made no progress. Recheck cancellation before retrying,
+// including during the EOF probe, rather than turning a transient signal into failure.
+pub(crate) fn read_cancellable(
+    source: &mut impl Read,
     buffer: &mut [u8],
     keep_going: &mut impl FnMut() -> bool,
 ) -> Result<usize, DownloadError> {
@@ -171,6 +175,9 @@ pub(crate) fn read_cancellable(
         match reader.read(buffer) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             result => return Ok(result?),
+        match source.read(buffer) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => return result.map_err(DownloadError::from),
         }
     }
 }
@@ -204,6 +211,7 @@ pub(crate) fn verify_part_into(
     let mut bounded = source.take(part.bytes);
     let mut hasher = Sha256::new();
     while bounded.limit() != 0 {
+        check_cancel(keep_going)?;
         let count = read_cancellable(&mut bounded, buffer, keep_going)?;
         if count == 0 {
             return Err(DownloadError::WrongLength);
@@ -211,6 +219,7 @@ pub(crate) fn verify_part_into(
         hasher.update(&buffer[..count]);
         sink.write_all(&buffer[..count])?;
     }
+    check_cancel(keep_going)?;
     if read_cancellable(&mut bounded.into_inner(), &mut buffer[..1], keep_going)? != 0 {
         return Err(DownloadError::WrongLength);
     }

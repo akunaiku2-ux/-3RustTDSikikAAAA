@@ -112,6 +112,7 @@ impl ByteSelection<'_> {
             source.seek(SeekFrom::Start(slice.offset))?;
             let mut selected = source.take(slice.bytes);
             while selected.limit() != 0 {
+                check_cancel(&mut keep_going)?;
                 let count = read_cancellable(&mut selected, &mut buffer, &mut keep_going)?;
                 if count == 0 {
                     return Err(DownloadError::WrongLength);
