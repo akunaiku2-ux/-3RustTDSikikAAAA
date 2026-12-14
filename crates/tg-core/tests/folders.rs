@@ -253,8 +253,8 @@ fn renaming_an_entry_keeps_search_and_scope_isolated() -> Result<(), Box<dyn std
 }
 
 #[test]
-fn folder_path_is_root_first_and_refuses_dangling_parents() -> Result<(), Box<dyn std::error::Error>>
-{
+fn folder_path_is_root_first_and_refuses_dangling_parents()
+-> Result<(), Box<dyn std::error::Error>> {
     let scratch = Scratch::create()?;
     let path = scratch.path().join("folders.db");
     let mut queue = Queue::open(&path)?;
@@ -328,4 +328,30 @@ fn deleting_a_folder_with_a_dangling_parent_changes_nothing()
     assert_eq!(titles(&queue.list_children(FIRST, None, 0)?), [(1, "Akar")]);
     assert_eq!(queue.search_titles(FIRST, "berkas")?.len(), 1);
     Ok(())
+}
+
+#[test]
+fn folder_bridge_errors_map_without_ever_reporting_done() {
+    use tg_core::{FolderOpOutcome, classify_folder_error};
+    assert_eq!(
+        classify_folder_error(QueueError::InvalidInput),
+        FolderOpOutcome::Rejected
+    );
+    assert_eq!(
+        classify_folder_error(QueueError::UnsupportedSchema),
+        FolderOpOutcome::UnsupportedSchema
+    );
+    assert_eq!(
+        classify_folder_error(QueueError::CorruptState),
+        FolderOpOutcome::CorruptState
+    );
+    // Queue-level clock and lease errors cannot mark a folder change as applied.
+    assert_eq!(
+        classify_folder_error(QueueError::ClockRegressed),
+        FolderOpOutcome::CorruptState
+    );
+    assert_eq!(
+        classify_folder_error(QueueError::StaleLease),
+        FolderOpOutcome::CorruptState
+    );
 }
