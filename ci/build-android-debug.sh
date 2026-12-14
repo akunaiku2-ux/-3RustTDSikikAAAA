@@ -89,10 +89,23 @@ fi
 if [[ ${TG_ANDROID_MINIFIED_SMOKE:-0} == 1 ]]; then
     stage=verify-minified-variant
     mapping=android/app/build/outputs/mapping/minifiedSmoke/mapping.txt
-    test -s "$mapping"
+    if [[ ! -s $mapping ]]; then
+        printf '::error title=R8 mapping::missing or empty %s\n' "$mapping" >&2
+        exit 1
+    fi
+    # Hosted logs are not downloadable from the review sandbox, so surface the facts as
+    # annotations before asserting on them.
+    printf '::notice title=R8 mapping head::%s\n' "$(grep -m1 -F '#' "$mapping")"
+    printf '::notice title=R8 UniFFI entries::%s\n' "$(grep -m2 -F 'uniffi.tg_core.UniffiLib' "$mapping" | paste -sd ' | ')"
     # A debuggable build can retain names. Require R8 provenance rather than
     # assuming that a particular application class must have been renamed.
-    grep -Fxq '# compiler: R8' "$mapping"
-    grep -Fxq 'uniffi.tg_core.UniffiLib -> uniffi.tg_core.UniffiLib:' "$mapping"
+    if ! grep -Fq '# compiler: R8' "$mapping"; then
+        printf '::error title=R8 mapping::no "# compiler: R8" header, so the variant was not processed by R8\n' >&2
+        exit 1
+    fi
+    if ! grep -Fq 'uniffi.tg_core.UniffiLib -> uniffi.tg_core.UniffiLib:' "$mapping"; then
+        printf '::error title=R8 mapping::UniFFI JNA entry point uniffi.tg_core.UniffiLib is absent or renamed\n' >&2
+        exit 1
+    fi
     echo '::notice title=R8 smoke package::R8 mapping exists and preserves the UniFFI direct JNA entry point'
 fi

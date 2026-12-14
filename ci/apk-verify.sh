@@ -40,7 +40,11 @@ done < "$work/libraries"
 # minSdk 26 means native multidex: more than one dex is valid and expected with Compose,
 # but the count is asserted so an accidental configuration change is visible in the log.
 dexes=$(unzip -Z1 "$apk" | grep -Ec '^classes[0-9]*\.dex$')
-(( dexes >= 1 && dexes <= 8 )) || { echo "Unexpected dex count: $dexes" >&2; exit 1; }
+if (( dexes < 1 || dexes > 8 )); then
+    printf '::error title=APK classes::unexpected dex count %s (expected 1-8)\n' "$dexes" >&2
+    unzip -Z1 "$apk" | grep -E '^classes[0-9]*\.dex$' | sed 's/^/  /' >&2
+    exit 1
+fi
 printf '::notice title=APK classes::%s dex file(s)\n' "$dexes"
 printf '::notice title=APK size::APK: %s bytes\n' "$bytes"
 sha256sum -- "$apk"
