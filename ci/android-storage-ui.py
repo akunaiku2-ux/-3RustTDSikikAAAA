@@ -54,6 +54,23 @@ def _origin(bounds):
         return -1, -1
 
 
+texts = [node.get("text", "") for node in root.iter("node")
+         if node.get("package") == sys.argv[3]]
+ready = ("Local storage ready.", "Penyimpanan lokal siap.")
+unavailable = ("Could not open local storage.", "Penyimpanan lokal tidak dapat dibuka.")
+unsupported = ("This version cannot open the local database format.",
+               "Versi ini tidak dapat membuka format database lokal.")
+summary = {
+    "ready": ("Offline queue: no jobs yet.", "Antrean offline: belum ada pekerjaan."),
+    "queued": ("Offline queue: jobs waiting.", "Antrean offline: ada pekerjaan menunggu."),
+    "previously-active": ("Offline queue: a job was last recorded as active.",
+                          "Antrean offline: satu pekerjaan terakhir tercatat aktif."),
+    "completed": ("Offline queue: jobs completed.", "Antrean offline: pekerjaan selesai."),
+    "source-blocked": ("Offline queue: a local source needs repair.",
+                       "Antrean offline: sumber lokal perlu diperbaiki."),
+    "review": ("Offline queue: a transfer needs review.", "Antrean offline: transfer perlu ditinjau."),
+}
+retry_action = ("Retry opening storage", "Coba buka penyimpanan lagi")
 if mode == "unavailable":
     found = has(unavailable) and has(retry) and not any(has(row) for row in queue_rows)
 elif mode == "unsupported-schema":

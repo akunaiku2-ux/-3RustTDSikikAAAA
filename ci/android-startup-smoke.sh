@@ -366,20 +366,31 @@ adb shell run-as "$pkg" test ! -e no_backup/core/offline.db-wal
 adb exec-out run-as "$pkg" cat no_backup/core/offline.db > "$work/empty.sqlite"
 stage=fixture-create
 python3 - "$work" <<'PY'
+import hashlib
 import pathlib
 import shutil
 import sqlite3
 import sys
 
 work = pathlib.Path(sys.argv[1])
-for mode in ("queued", "review"):
+for mode in ("completed", "queued", "source-blocked", "review"):
     path = work / f"{mode}.sqlite"
     shutil.copyfile(work / "empty.sqlite", path)
     db = sqlite3.connect(path)
     try:
         db.execute("PRAGMA journal_mode=DELETE")
         assert db.execute("SELECT count(*) FROM jobs").fetchone() == (0,)
-        db.execute("INSERT INTO jobs(account,space,object) VALUES (83001,83002,83003)")
+        db.execute(
+            "INSERT INTO jobs(account,space,object,state) VALUES (83001,83002,83003,?)",
+            (2 if mode == "completed" else 0,),
+        )
+        if mode == "source-blocked":
+            # Keep a runnable row alongside the blocked snapshot to exercise priority.
+            db.execute(
+                "INSERT INTO jobs(account,space,object,upload_plan,plan_bytes,snapshot_key,source_blocked) "
+                "VALUES (83004,83005,83006,?,?,?,1)",
+                (hashlib.sha256(b"tg-cloud-upload-plan-v1\0").digest(), b"\x01", "0" * 32),
+            )
         if mode == "review":
             db.execute("INSERT INTO jobs(account,space,object,state) VALUES (83004,83005,83006,3)")
         db.commit()
@@ -430,7 +441,7 @@ adb exec-out run-as "$pkg" cat no_backup/core/offline.db > "$work/migrated-v9.sq
 python3 ci/android-v8-fixture.py verify "$work/migrated-v9.sqlite"
 echo '::notice title=Android SQLite migration::v8 job, checkpoint, lease and cooldown preserved on v9 startup and reopen'
 
-for mode in queued review; do
+for mode in completed queued source-blocked review; do
     stage="fixture-import-$mode"
     adb shell am force-stop "$pkg"
     adb shell run-as "$pkg" test ! -e no_backup/core/offline.db-wal
@@ -438,7 +449,7 @@ for mode in queued review; do
     stage="queue-overview-$mode"
     open_and_check "$mode"
 done
-echo '::notice title=Android startup smoke::Empty, queued, and review summaries matched private SQLite fixtures'
+echo '::notice title=Android startup smoke::Empty, completed, queued, source-blocked and review summaries matched private SQLite fixtures'
 
 stage=ui-screens
 # Full-screen captures of our own app on the disposable CI emulator only. They contain
@@ -560,6 +571,10 @@ printf '::notice title=Android replace install::Version %s to %s installed in pl
     echo '- Queue counts check: empty, queued, review priority, and hidden fixture identifiers.'
     echo '- Compose UI: queue rows and counts matched fixtures; home, drawer, night and landscape screenshots captured from this app only.'
     printf -- '- Installed in place without uninstalling (versionCode `%s` to `%s`, replacement SHA-256 `%s`). SQLite identity and bytes retained before first launch.\n' \
+    echo '- Queue overview check: empty, completed, queued, source-blocked/review priority, and hidden fixture identifiers.'
+    echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
+    echo '- Rotation: fresh Activity UI, restored review summary, picker cancellation and repeat selection in the same process and database.'
+    printf -- '- Installed in place without uninstalling (versionCode `%s` to `%s`, replacement SHA-256 `%s`). SQLite identity and bytes retained before first launch; transient picker result reset.\n' \
         "$base_version" "$replace_version" "$replace_sha"
     if [[ -n "$upgrade" ]]; then
         echo '- After APK upgrade the synthetic v8 database migrated to v9 in place, preserving legacy job, plan, checkpoint, lease and cooldown; reopened unchanged.'
