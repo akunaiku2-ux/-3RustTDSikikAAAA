@@ -90,3 +90,15 @@ for index, line in enumerate(lines):
     message = "\n".join(part for part in block if part.strip())
     print(f"::error title=Kotlin diagnostic {shown + 1}::{message.replace('%', '%25').replace(chr(10), '%0A')}")
     shown += 1
+
+# DEX merger failures list duplicate classes. Show the class names (our own artifacts) so
+# the offending dependency pair is identifiable without the hosted log.
+lines = text.splitlines()
+for index, line in enumerate(lines):
+    if "Error while merging dex archives" not in line and "Duplicate class" not in line:
+        continue
+    for detail in lines[index:index + 4]:
+        cleaned = detail.strip().lstrip("> ").strip()
+        if cleaned:
+            print(f"::error title=DEX merge::{cleaned[:240].replace('%', '%25')}")
+    break

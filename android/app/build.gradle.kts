@@ -27,6 +27,8 @@ android {
         versionCode = if (upgradeSmoke) 2 else 1
         versionName = "0.2.0-offline"
         ndk.abiFilters.add(buildAbi)
+        // Compose passes the 64K method limit; minSdk 26 uses native multidex.
+        multiDexEnabled = true
     }
 
     compileOptions {
