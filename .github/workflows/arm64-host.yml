@@ -2,7 +2,15 @@ name: ARM64 Linux host verification
 on:
   workflow_dispatch:
   push:
-    branches: ['arena/**', main]
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/arm64-host.yml'
+  pull_request:
+    branches: [main]
     paths:
       - 'crates/**'
       - 'Cargo.toml'
@@ -14,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: arm64-host-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -25,6 +33,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: host-aarch64-linux
+          cache-bin: false
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Verify native host and probe KVM access (no guest boot)
         run: |
           set -euo pipefail

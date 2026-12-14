@@ -2,15 +2,15 @@ name: F2 Kotlin and UniFFI
 on:
   workflow_dispatch:
   push:
-    branches: ['arena/**']
-    paths: ['spikes/net-ffi/ffi/**', 'spikes/net-ffi/android-probe/**', '.github/workflows/f2-ffi.yml']
+    branches: [main]
+    paths: ['spikes/net-ffi/ffi/**', 'spikes/net-ffi/android-probe/**']
 
 permissions:
   contents: read
 
 concurrency:
-  group: f2-ffi-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   ffi:
@@ -21,6 +21,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: probe-ffi-android-arm64-ndk29
+          cache-bin: false
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          workspaces: spikes/net-ffi/ffi -> target
+      # The build script still verifies and runs the pinned Gradle distribution.
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+          gradle-home-cache-includes: caches
+          dependency-graph: disabled
+          build-scan-publish: false
       - run: time bash spikes/net-ffi/ffi/run.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

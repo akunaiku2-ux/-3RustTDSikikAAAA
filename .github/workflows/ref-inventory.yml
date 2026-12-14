@@ -2,14 +2,17 @@ name: Reference inventory
 on:
   workflow_dispatch:
   push:
-    branches: ['arena/**']
+    branches: [main]
+    paths: ['.github/workflows/ref-inventory.yml', 'ci/ref-inventory.py', 'ci/references.tsv']
+  pull_request:
+    branches: [main]
     paths: ['.github/workflows/ref-inventory.yml', 'ci/ref-inventory.py', 'ci/references.tsv']
 
 permissions:
   contents: read
 
 concurrency:
-  group: reference-inventory-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
