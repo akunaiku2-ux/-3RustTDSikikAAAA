@@ -136,10 +136,12 @@ jobs:
             { echo '## Rust failure excerpt'; echo '```'
               head -60 rust-failure.log
               echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            # Job annotations are readable even where the log host is not.
-            grep -E '^(error|warning)' rust-failure.log | head -5 | while IFS= read -r line; do
-              echo "::error title=Rust::${line}"
-            done
+            # Notices are readable even where the job log host is not reachable.
+            grep -a -E '^(error|warning|test |failures:|---- |thread |assert)' rust-failure.log |
+              head -6 | while IFS= read -r line; do
+                clean=$(printf '%s' "$line" | tr -cd 'A-Za-z0-9 .,:;_()\\[\\]/<>=!-+*#' | cut -c1-240)
+                echo "::notice title=Rust diag::${clean}"
+              done
             printf 'FAILED_GATE=%s\n' "$step" >> "$GITHUB_ENV"
             exit "$status"
           fi
