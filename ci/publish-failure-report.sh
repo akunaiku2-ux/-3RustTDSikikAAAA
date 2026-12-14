@@ -57,7 +57,7 @@ ls -1 "$work/reports" | sort -r | tail -n +$((limit + 1)) | while IFS= read -r o
 done
 git -C "$work" add -A
 git -C "$work" commit --quiet --message "ci: report for run ${GITHUB_RUN_ID}" --allow-empty
-if git -C "$work" diff --quiet FETCH_HEAD 2>/dev/null; then
+if git -C "$work" diff --quiet FETCH_HEAD HEAD 2>/dev/null; then
     echo 'Report identical to the existing one; nothing pushed'
     exit 0
 fi
