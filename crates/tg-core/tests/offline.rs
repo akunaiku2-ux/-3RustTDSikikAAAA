@@ -418,7 +418,8 @@ fn queue_counts_are_aggregated_and_do_not_change_scheduler_state()
     db.execute("UPDATE jobs SET state=2 WHERE id=?1", [ids[2]])?;
     db.execute("UPDATE jobs SET state=3 WHERE id=?1", [ids[3]])?;
     db.execute(
-        "UPDATE jobs SET snapshot_key=lower(hex(randomblob(16))), source_blocked=1 WHERE id=?1",
+        "UPDATE jobs SET upload_plan=zeroblob(32), plan_bytes=x'01',
+         snapshot_key=lower(hex(randomblob(16))), source_blocked=1 WHERE id=?1",
         [ids[4]],
     )?;
     let before: (i64, i64) = db.query_row(
