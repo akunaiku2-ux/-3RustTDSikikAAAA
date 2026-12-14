@@ -4,9 +4,9 @@
 pub mod bridge;
 mod byte_range;
 pub mod folders_bridge;
-pub mod sync_bridge;
 mod manifest;
 mod queue;
+pub mod sync_bridge;
 mod transfer;
 
 pub use bridge::{FolderPruneOutcome, FolderPruneResult, LocalStorageStatus, classify_prune};
@@ -14,9 +14,6 @@ pub use byte_range::{ByteRangeError, ByteSelection, PartSlice};
 pub use folders_bridge::{
     FolderChildren, FolderDeleteResult, FolderNode, FolderOpOutcome, FolderPath, TitleMatches,
     classify_folder_error,
-};
-pub use sync_bridge::{
-    SyncApplyResult, SyncOperation, SyncOperationKind, parse_operation,
 };
 pub use manifest::{
     DEFAULT_PART_BYTES, DownloadError, Manifest, Part, publish_verified,
@@ -28,6 +25,7 @@ pub use queue::{
     SnapshotIdle, SnapshotPolicy, SnapshotReferencePage, SnapshotTick, Space, SyncKind, SyncOp,
     SyncSummary, TreePrune, UploadStep,
 };
+pub use sync_bridge::{SyncApplyResult, SyncOperation, SyncOperationKind, parse_operation};
 pub use transfer::{PartStore, StoreError, StoreProof, TransferError, UploadPlan, UploadTarget};
 
 uniffi::setup_scaffolding!();

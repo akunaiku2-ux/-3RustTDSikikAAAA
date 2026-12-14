@@ -383,9 +383,7 @@ fn bridge_operations_are_validated_by_length_and_kind_before_storage()
     ));
     assert!(matches!(
         parse_operation(SyncOperation {
-            kind: SyncOperationKind::Move {
-                parent: Some(3)
-            },
+            kind: SyncOperationKind::Move { parent: Some(3) },
             ..good
         }),
         Err(QueueError::InvalidInput)

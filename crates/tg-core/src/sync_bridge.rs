@@ -121,12 +121,7 @@ pub async fn apply_sync_ops(
 /// Highest accepted hybrid clock for one writer in this space, or zero. Lets the
 /// caller pick a clock that cannot lose to what is already stored.
 #[uniffi::export]
-pub async fn sync_frontier(
-    database_path: String,
-    account: i64,
-    room: i64,
-    writer: Vec<u8>,
-) -> i64 {
+pub async fn sync_frontier(database_path: String, account: i64, room: i64, writer: Vec<u8>) -> i64 {
     let bytes: [u8; 32] = match writer.try_into() {
         Ok(bytes) => bytes,
         Err(_) => return 0,
