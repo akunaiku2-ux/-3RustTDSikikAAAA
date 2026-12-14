@@ -132,7 +132,6 @@ jobs:
             # The raw job log host is not reachable from every client, so the failing
             # gate's own output is kept as an artifact and, for same-repository runs,
             # published as a redacted report on the ci-feedback branch.
-            echo "::error title=Rust gate failed::See the rust-failure excerpt in the step summary."
             { echo '## Rust failure excerpt'; echo '```'
               head -60 rust-failure.log
               echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -153,7 +152,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           [[ -f rust-failure.log ]] || exit 0
-          bash ci/publish-failure-report.sh rust-failure.log
+          bash ci/publish-failure-report.sh rust-failure.log ||
+            echo '::warning title=Feedback publish::ci-feedback could not be updated; see the artifact.'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
