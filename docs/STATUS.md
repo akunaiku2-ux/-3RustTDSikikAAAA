@@ -1,6 +1,12 @@
 # Status — 2026-12-14
 
-## Posisi terbaru
+## Sesi aktif — `arena/200b9864-3rusttdsikikaaaa`
+
+- [Draft PR #23](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/23): pembacaan verifikasi dan byte-range mengulang I/O `Interrupted` dengan pemeriksaan pembatalan. [CI 49226973394](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49226973394) job `verify` dan [Linux ARM64 49226973415](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49226973415) lulus untuk `dc2173fae778971e1f8db8de220400c7c20a5eea`. Ini bukti host, bukan hasil Android pada revisi berikutnya.
+- Smoke F4 diperluas untuk menguji status selesai dan sumber lokal perlu diperbaiki melalui SQLite → Rust → UniFFI → Android. Fixture sumber terblokir juga mencakup pekerjaan siap agar prioritas ringkasan diuji. Hasil smoke baru belum dikonfirmasi.
+- G-F3/G-F4 tetap terbuka. Berikutnya: rancangan intake SAF ke snapshot privat dengan batas ruang dan pembatalan; pemilih saat ini masih baca-saja. Tidak ada login, akses Telegram, atau rilis baru.
+
+## Posisi sebelumnya
 
 **Lanjutan:** menambahkan pagination pencarian judul offline pada Rust dengan cursor object, tetap terisolasi per akun/ruang; ini belum tersedia di UI/FFI dan [CI 49229866842](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49229866842) **failure** pada gabungan fmt/lint/test (exit 1, log tidak dapat diunduh); [Linux ARM64 49229866885](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49229866885) **success** untuk tes Rust. [CI 49230040843](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49230040843) mengidentifikasi format rustfmt pada asersi tes; asersi disesuaikan dan langkah format CI dipisah tanpa melonggarkan gerbang. [Smoke 49228600385](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49228600385) pada `5cc0671f8831dc0fb11525b6513058cdec0ad85a` **success**, artefak `f4-android-startup-report-api26-debug`, `f4-android-startup-report-api35-debug`, dan `f4-android-startup-report-api35-minifiedSmoke`; semuanya emulator x86_64, bukan perangkat fisik ARM64.
 
