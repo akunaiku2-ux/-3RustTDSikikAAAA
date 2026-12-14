@@ -58,8 +58,14 @@ git -C "$work" commit --quiet --allow-empty --message 'ci: initialize feedback r
     fence
 } >"$work/reports/${GITHUB_RUN_ID}.md"
 # Numeric file names sort chronologically; keep the newest `limit` reports.
-ls -1 "$work/reports" | sort -r | tail -n +$((limit + 1)) | while IFS= read -r old; do
+# Non-numeric names (manual probes, fixtures) are never counted and never kept:
+# they are not real runs and they would sort ahead of the newest reports.
+ls -1 "$work/reports" | grep -E '^[0-9]+\.md$' | sort -r \
+    | tail -n +$((limit + 1)) | while IFS= read -r old; do
     git -C "$work" rm --quiet "reports/$old" 2>/dev/null || rm -f "$work/reports/$old"
+done
+ls -1 "$work/reports" | grep -Ev '^[0-9]+\.md$' | while IFS= read -r stray; do
+    git -C "$work" rm --quiet "reports/$stray" 2>/dev/null || rm -f "$work/reports/$stray"
 done
 git -C "$work" add -A
 git -C "$work" commit --quiet --message "ci: report for run ${GITHUB_RUN_ID}" --allow-empty

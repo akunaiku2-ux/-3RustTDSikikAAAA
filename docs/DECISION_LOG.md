@@ -33,7 +33,7 @@
 
 ## 2026-12-14 — Laporan kegagalan CI harus memuat penyebab Gradle
 
-Laporan `ci-feedback` untuk build Gradle sempat berupa blok kode kosong karena filter baris hanya mengenal format Rust. Penyaring dipisah ke `ci/sanitize-failure-log.sh`, menyalin blok "* What went wrong" Gradle apa adanya, dan diuji fixture. Redaksi juga membuang query string URL karena laporan bersifat publik. Aturan ini berlaku untuk semua gate, bukan hanya Rust.
+Laporan `ci-feedback` untuk build Gradle sempat berupa blok kode kosong karena filter baris hanya mengenal format Rust. Penyaring dipisah ke `ci/sanitize-failure-log.sh`, menyalin blok "* What went wrong" Gradle apa adanya, dan diuji fixture. Redaksi juga membuang query string URL karena laporan bersifat publik. Aturan ini berlaku untuk semua gate, bukan hanya Rust. Hanya `reports/<run_id>.md` numerik yang dihitung terhadap batas 30; nama lain adalah penanda probe dan dibuang agar tidak menggeser laporan nyata.
 
 ## 2026-12-14 — Paritas string diperiksa di host sebelum lint
 
