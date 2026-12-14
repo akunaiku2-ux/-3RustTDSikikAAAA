@@ -10,6 +10,8 @@
 
 [HASIL-CI] `63cc621088c675d8393fb00c99444cadeb10e7b5`: [CI 49250129378](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49250129378) **success** (`verify`, `android-debug`, `report`; artefak `tg-cloud-arm64-v8a-debug`, `ci-report`); [Linux ARM64 49250113497](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49250113497) **success**. [Smoke emulator 49252899254](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49252899254) pada `385d1d3`: **kedua varian success** (debug API 26/35 + upgrade fixture, `minifiedSmoke` R8). Kegagalan 429 Maven Central sebelumnya ditangani `ci/run-android-gradle.sh` dengan satu retry berjeda (diuji `ci/test-android-gradle-retry.sh`). Semua ini emulator x86_64, bukan perangkat ARM64 fisik. G-F3/G-F4 tetap terbuka; tidak ada login Telegram, transfer nyata, atau parity Compose.
 
+[HASIL-CI] Head PR final `ec7cba7`: semua pemeriksaan pada commit itu **success** — [CI 49253482453](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49253482453) (`verify`, `android-debug`, `report`), Linux ARM64, dan kedua varian `x86-64-smoke`.
+
 ## Sesi aktif — `arena/200b9864-3rusttdsikikaaaa`
 
 - [Draft PR #23](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/23): pembacaan verifikasi dan byte-range mengulang I/O `Interrupted` dengan pemeriksaan pembatalan. [CI 49226973394](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49226973394) job `verify` dan [Linux ARM64 49226973415](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49226973415) lulus untuk `dc2173fae778971e1f8db8de220400c7c20a5eea`. Ini bukti host, bukan hasil Android pada revisi berikutnya.
