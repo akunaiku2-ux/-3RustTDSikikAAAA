@@ -43,6 +43,10 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Write access exists only so a failing gate can publish its redacted report to the
+    # `ci-feedback` branch (see ci/publish-failure-report.sh); no code path pushes here.
+    permissions:
+      contents: write
     outputs:
       android: ${{ steps.paths.outputs.android }}
     steps:
@@ -121,14 +125,33 @@ jobs:
             (( status == 0 )) || break
           done
           if (( status != 0 )); then
-            # Bounded excerpt only: enough context for a reviewer, no whole-file dump.
-            # One annotation carries the actionable tail so a failure stays reviewable
-            # even when the raw job log host is unreachable.
-            diag=$(grep -E '(^error(\[[A-Z0-9]+\])?:|^warning: .*unused|^test .* FAILED|^---- .* stdout ----|panicked|^  left|^ right|assertion)' "$log" \
-              | head -40 | tr '\n' ' ' | tr -cd 'A-Za-z0-9 .,()\\[\\]_-' | cut -c1-1200)
-            echo "::error title=Rust gate failed::${diag}"
+            # The raw job log host is not reachable from every client, so the failing
+            # gate's own output is kept as an artifact and, for same-repository runs,
+            # published as a redacted report on the ci-feedback branch.
+            echo "::error title=Rust gate failed::See the rust-failure excerpt in the step summary."
+            cp "$log" rust-failure.log
+            { echo '## Rust failure excerpt'; echo '```'
+              head -60 rust-failure.log
+              echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            printf 'FAILED_GATE=%s\n' "$step" >> "$GITHUB_ENV"
             exit "$status"
           fi
+      - name: Publish failure report (ci-feedback)
+        if: >-
+          failure() && (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [[ -f rust-failure.log ]] || exit 0
+          bash ci/publish-failure-report.sh rust-failure.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: rust-diagnostics
+          path: rust-failure.log
+          if-no-files-found: ignore
+          retention-days: 3
 
   android-debug:
     needs: verify
