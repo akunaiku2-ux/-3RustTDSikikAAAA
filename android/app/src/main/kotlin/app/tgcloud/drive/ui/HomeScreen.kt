@@ -190,7 +190,8 @@ private fun StorageList(counts: OfflineCounts, theme: TgTheme) {
                     theme = theme,
                     badgeCount = (counts.ready + counts.needsReview + counts.sourceBlocked).toInt(),
                     status = when {
-                        counts.needsReview > 0 || counts.sourceBlocked > 0 -> SpaceStatus.NeedsReview
+                        counts.needsReview.toInt() > 0 || counts.sourceBlocked.toInt() > 0 ->
+                            SpaceStatus.NeedsReview
                         else -> SpaceStatus.None
                     },
                     onClick = {},
@@ -258,12 +259,12 @@ private fun QueueSummary(counts: OfflineCounts, theme: TgTheme) {
 }
 
 internal fun noCounts(): OfflineCounts = OfflineCounts(
-    ready = 0,
-    running = 0,
-    done = 0,
-    needsReview = 0,
-    sourceBlocked = 0,
-    doneBytes = 0,
+    ready = 0u,
+    running = 0u,
+    done = 0u,
+    needsReview = 0u,
+    sourceBlocked = 0u,
+    doneBytes = 0u,
     statsAvailable = false,
 )
 
