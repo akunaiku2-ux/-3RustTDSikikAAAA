@@ -84,8 +84,11 @@ impl SavedByteRange<'_> {
         writer: impl Write,
         keep_going: impl FnMut() -> bool,
     ) -> Result<(), DownloadError> {
-        self.selection
-            .copy_verified(|ordinal| open_part(self.target, ordinal), writer, keep_going)
+        self.selection.copy_verified(
+            |ordinal| open_part(self.target, ordinal),
+            writer,
+            keep_going,
+        )
     }
 }
 
