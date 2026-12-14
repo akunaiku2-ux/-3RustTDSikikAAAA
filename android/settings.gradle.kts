@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "TG Cloud"
 include(":app")
+include(":core-designsystem")
