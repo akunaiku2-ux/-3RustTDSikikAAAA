@@ -1,16 +1,16 @@
 pluginManagement {
     repositories {
-        google()
-        val central = mavenCentral()
-        gradlePluginPortal()
-        // AGP's buildscript uses Kotlin stdlib from its canonical repository.
-        // Do not let failures at non-authoritative mirrors block this module.
-        exclusiveContent {
-            forRepositories(central)
-            filter {
-                includeModule("org.jetbrains.kotlin", "kotlin-stdlib")
+        google {
+            content {
+                // AGP's buildscript uses Kotlin stdlib from its canonical
+                // repository; do not let a failing mirror of it block this
+                // module. Filtering (not exclusiveContent) keeps the root
+                // buildscript free to declare its own repositories.
+                excludeGroup("org.jetbrains.kotlin")
             }
         }
+        mavenCentral()
+        gradlePluginPortal()
     }
 }
 
