@@ -26,8 +26,21 @@ impl Queue {
         changed_one(changed)
     }
 
+    /// Return the first page of literal title matches within one space.
     pub fn search_titles(&self, space: Space, input: &str) -> Result<Vec<SearchHit>, QueueError> {
-        if space.account <= 0 || space.room <= 0 || input.len() > 256 {
+        self.search_titles_page(space, input, 0)
+    }
+
+    /// Return at most 50 matches ordered by object ID. Pass zero for the first
+    /// page, then the last returned object ID using the same space and query.
+    /// Pages are not a snapshot: reload from zero after changes to the index.
+    pub fn search_titles_page(
+        &self,
+        space: Space,
+        input: &str,
+        after: i64,
+    ) -> Result<Vec<SearchHit>, QueueError> {
+        if space.account <= 0 || space.room <= 0 || input.len() > 256 || after < 0 {
             return Err(QueueError::InvalidInput);
         }
         let terms = input
@@ -40,9 +53,10 @@ impl Queue {
         }
         let mut query = self.db.prepare(
             "SELECT e.object, e.title FROM entry_search JOIN entries AS e ON e.row_id=entry_search.rowid
-             WHERE entry_search MATCH ?1 AND e.account=?2 AND e.space=?3 ORDER BY e.object LIMIT 50",
+             WHERE entry_search MATCH ?1 AND e.account=?2 AND e.space=?3 AND e.object>?4
+             ORDER BY e.object LIMIT 50",
         )?;
-        let rows = query.query_map(params![terms, space.account, space.room], |row| {
+        let rows = query.query_map(params![terms, space.account, space.room, after], |row| {
             Ok(SearchHit {
                 object: row.get(0)?,
                 title: row.get(1)?,

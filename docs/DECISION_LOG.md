@@ -28,3 +28,5 @@
 - 2026-12-14 — Antrean memakai ulang `Queue::counts()` (dua agregat terindeks + decode rencana di Rust) alih-alih menambah tabel hitung; `done_bytes` diturunkan dari `plan_bytes`, bukan angka karangan.
 - 2026-12-14 — Berkas SQLite pindah ke `noBackupFilesDir/core/offline.db` supaya tidak ikut auto-backup Android; harness uji disesuaikan, bukan menambal path lama.
 - 2026-12-14 — Ikon memakai glyph teks sementara (tanpa aset Telegram, tanpa vektor tiruan); ronde parity pengguna yang menutup celah visual.
+- 2026-12-14 — Pembacaan part dan rentang mengulang `Interrupted` dengan memeriksa pembatalan pada setiap percobaan; error I/O lain tetap gagal, dan I/O yang sedang terblokir tetap tidak bisa diinterupsi.
+- 2026-12-14 — Tambah pagination pencarian lokal berdasarkan object ID tanpa mengubah perilaku API halaman pertama atau skema; cursor terikat secara kontraktual pada scope dan query yang sama, bukan snapshot.
