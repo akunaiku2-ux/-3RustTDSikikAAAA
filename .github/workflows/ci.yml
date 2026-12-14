@@ -117,19 +117,12 @@ jobs:
             (( status == 0 )) || break
           done
           if (( status != 0 )); then
-            # Bounded excerpts only: enough context for a reviewer, no whole-file dumps.
-            { echo '## Rust failure summary'; echo '```' 
-              grep -n -E '(^error(\[[A-Z0-9]+\])?:|^warning: .*unused|offending lines|^test result: FAILED|^---- .* stdout ----|^thread .* panicked)' "$log" | head -30
-              echo '```'
-              echo '<details><summary>First diagnostics</summary>'
-              echo '```'
-              sed -n '1,60p' "$log"
-              echo '```'
-              echo '</details>'
-            } >> "$GITHUB_STEP_SUMMARY"
-            grep -m 10 -E '^error(\[[A-Z0-9]+\])?: ' "$log" | while IFS= read -r line; do
-              echo "::error title=Rust::${line}"
-            done
+            # Bounded excerpt only: enough context for a reviewer, no whole-file dump.
+            # One annotation carries the actionable tail so a failure stays reviewable
+            # even when the raw job log host is unreachable.
+            diag=$(grep -E '(^error(\[[A-Z0-9]+\])?:|^warning: .*unused|^test .* FAILED|^---- .* stdout ----|panicked|^  left|^ right|assertion)' "$log" \
+              | head -60 | tr '\n' '~' | cut -c1-6000)
+            echo "::error title=Rust gate failed::${diag}"
             exit "$status"
           fi
 
