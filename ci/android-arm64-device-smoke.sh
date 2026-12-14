@@ -11,6 +11,8 @@ expected_sha=$3
 : "${ANDROID_HOME:?Android SDK is required}"
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 package=app.tgcloud.drive
+# shellcheck source=ci/expected-native-libs.sh
+source "$script_dir/expected-native-libs.sh"
 tools="$ANDROID_HOME/build-tools/37.0.0"
 [[ "$expected_sha" =~ ^[0-9a-f]{64}$ ]]
 [[ "$apk" = /* ]] || apk="$PWD/$apk"
@@ -36,7 +38,10 @@ if [[ "$actual_sha" != "$expected_sha" ]]; then
     exit 1
 fi
 unzip -Z1 "$apk" | awk '/^lib\// && !/\/$/' | sort > "$work/libs"
-diff -u <(printf '%s\n' lib/arm64-v8a/libjnidispatch.so lib/arm64-v8a/libtg_core.so) "$work/libs"
+if ! diff -u <(expected_native_libs arm64-v8a) "$work/libs"; then
+    echo 'APK native entries do not match the expected arm64-v8a set.' >&2
+    exit 1
+fi
 "$tools/apksigner" verify --min-sdk-version 26 "$apk"
 "$tools/aapt2" dump badging "$apk" > "$work/badging"
 grep -Fq "package: name='$package' " "$work/badging"

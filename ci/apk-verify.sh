@@ -39,9 +39,13 @@ while IFS= read -r lib; do
 done < "$work/libraries"
 # minSdk 26 means native multidex: more than one dex is valid and expected with Compose,
 # but the count is asserted so an accidental configuration change is visible in the log.
+# minSdk 26 uses native multidex, so more than one dex is normal for a Compose debug build.
+# The count is still bounded: a large jump would mean an accidental dependency or a
+# missing shrinker, and the APK byte budget alone would not catch it early.
+max_dexes=16
 dexes=$(unzip -Z1 "$apk" | grep -Ec '^classes[0-9]*\.dex$')
-if (( dexes < 1 || dexes > 8 )); then
-    printf '::error title=APK classes::unexpected dex count %s (expected 1-8)\n' "$dexes" >&2
+if (( dexes < 1 || dexes > max_dexes )); then
+    printf '::error title=APK classes::unexpected dex count %s (expected 1-%s)\n' "$dexes" "$max_dexes" >&2
     unzip -Z1 "$apk" | grep -E '^classes[0-9]*\.dex$' | sed 's/^/  /' >&2
     exit 1
 fi

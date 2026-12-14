@@ -26,6 +26,8 @@ serial="emulator-$port"
 avd_name="tg-startup-${work##*.}"
 emulator_pid=
 stage=apk-input
+# shellcheck source=ci/expected-native-libs.sh
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/expected-native-libs.sh"
 
 avd_is_owned() {
     local response name
@@ -93,7 +95,10 @@ aapt="$ANDROID_HOME/build-tools/37.0.0/aapt2"
 verify_smoke_apk() {
     local input=$1
     unzip -Z1 "$input" | awk '/^lib\// && !/\/$/' | sort > "$work/libs"
-    diff -u <(printf '%s\n' lib/x86_64/libjnidispatch.so lib/x86_64/libtg_core.so) "$work/libs"
+    if ! diff -u <(expected_native_libs x86_64) "$work/libs"; then
+        printf '::error title=Smoke APK native entries::unexpected lib/ set for x86_64\n' >&2
+        return 1
+    fi
     "$aapt" dump badging "$input" > "$work/badging"
     grep -Fq "package: name='$pkg' " "$work/badging"
     grep -Fxq 'application-debuggable' "$work/badging"

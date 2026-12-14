@@ -51,7 +51,7 @@ chmod +x "$tools/aapt2" "$tools/apksigner" "$work/bin/adb"
 python3 - "$work/test.apk" <<'PY'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], 'w') as archive:
-    for name in ('libtg_core.so', 'libjnidispatch.so'):
+    for name in ('libtg_core.so', 'libjnidispatch.so', 'libandroidx.graphics.path.so'):
         archive.writestr(f'lib/arm64-v8a/{name}', 'stub')
 PY
 apk="$work/test.apk"
