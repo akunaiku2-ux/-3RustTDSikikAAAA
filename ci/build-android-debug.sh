@@ -85,6 +85,9 @@ fi
 if [[ ${TG_ANDROID_MINIFIED_SMOKE:-0} == 1 ]]; then
     stage=verify-minified-variant
     mapping=android/app/build/outputs/mapping/minifiedSmoke/mapping.txt
+    if [[ ! -s "$mapping" ]]; then
+        echo "::error title=R8 mapping::missing after assembleMinifiedSmoke; mapping tree: $(find android/app/build/outputs/mapping -type f 2>/dev/null | head -5 | paste -sd' ' -); variant outputs: $(find android/app/build/outputs -maxdepth 2 -type d 2>/dev/null | paste -sd' ' -)"
+    fi
     test -s "$mapping"
     # A debuggable build can retain names. Require R8 provenance rather than
     # assuming that a particular application class must have been renamed.
