@@ -22,3 +22,24 @@
   AGP reported duplicate classes.
 - If any of these fail to resolve or a newer AGP forces another Kotlin version, the CI
   annotation `Kotlin compiler::…` names the exact error; record the change in DECISION_LOG.
+
+## Dependency download resilience (CI)
+
+- Maven Central rate-limits the shared IP addresses of GitHub-hosted runners (HTTP 429,
+  later 403). [DARI-DOKUMENTASI] [Maven Central's 429 FAQ](https://central.sonatype.org/faq/429-error/)
+  says retries make the limit worse, so the fix is to download less of it:
+  `ci/gradle/maven-central-mirror.gradle` is an init script copied into the job's
+  `GRADLE_USER_HOME/init.d` by `ci/run-android-gradle.sh`. It rewrites every Maven Central
+  repository URL to Google's documented mirror
+  (`https://maven-central.storage-download.googleapis.com/maven2/`), keeps Maven Central
+  last for files the mirror has not copied yet (the mirror lags up to about a day), and
+  puts both ahead of the Gradle Plugin Portal, which redirects to Central for what it does
+  not host. Same coordinates, same artifacts, no project file changed.
+- [DARI-SUMBER-GRADLE] Gradle itself retries 408/429/5xx on repository requests through
+  `ErrorHandlingModuleComponentRepository`, keyed by
+  `org.gradle.internal.repository.max.tentatives` (default 3) and
+  `org.gradle.internal.repository.initial.backoff` (default 1000 ms, doubling).
+  `android/gradle.properties` raises them to 6 attempts from 2000 ms (about a minute),
+  so a short burst is ridden out before `ci/run-android-gradle.sh`'s single job-level retry.
+- If a repository failure still persists after both, the script exits 75 with an explicit
+  "re-run this job" annotation instead of presenting infrastructure noise as a test failure.

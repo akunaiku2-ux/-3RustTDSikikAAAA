@@ -67,6 +67,17 @@ for raw in section.splitlines():
         continue
     print(f"::error title=Gradle transport::{line[:240]}")
     transport += 1
+# The searched-locations list names the repositories; keep it as a fixed label list.
+searched = []
+for raw in section.splitlines():
+    if "Searched in the following locations" in raw:
+        continue
+    for host in re.findall(r"https://([A-Za-z0-9.-]+)(?=/)", raw):
+        label = known_repositories.get(host.lower())
+        if label and label not in searched:
+            searched.append(label)
+if searched:
+    print("::error title=Gradle searched repositories::%s" % ", ".join(searched))
 for marker, detail in (
     (r"read timed out|connect timed out|connection timed out", "repository timeout"),
     (r"unknownhostexception|unknown host|temporary failure in name resolution", "repository DNS failure"),

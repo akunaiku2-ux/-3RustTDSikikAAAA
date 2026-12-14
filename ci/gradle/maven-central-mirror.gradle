@@ -16,6 +16,8 @@
 // without changing the project's own repository declarations. Nothing here weakens
 // dependency verification: the same coordinates and the same artifacts are downloaded.
 
+// Maven Central is only ever reached last, for files the mirror has not copied yet, so a
+// short-lived 429 here resolves on Gradle's own repository retry (see gradle.properties).
 def central = ~/^https:\/\/(repo\.maven\.apache\.org|repo1\.maven\.org)\/maven2\/?/
 def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
 def fallback = 'mavenCentralBehindMirror'
