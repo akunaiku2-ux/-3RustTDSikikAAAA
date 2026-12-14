@@ -44,7 +44,14 @@ class Screen:
         self.rotation = rotation
         self.mode = mode
         self.problems = []
-        self.nodes = [node for node in self.root.iter("node") if node.get("package") == package]
+        every_node = list(self.root.iter("node"))
+        self.nodes = [node for node in every_node if node.get("package") == package]
+        # Diagnostics only: package names, counts and the rotation, never screen text.
+        self.window_report = "%s node(s), packages: %s, rotation %s" % (
+            len(every_node),
+            ", ".join(sorted({str(node.get("package")) for node in every_node})[:6]) or "none",
+            self.root.get("rotation"),
+        )
         labels = [node.get("text", "") for node in self.nodes]
         labels += [node.get("content-desc", "") for node in self.nodes]
         self.labels = labels
@@ -78,6 +85,8 @@ class Screen:
         return 0 if best is None else best[1]
 
     def check(self):
+        if not self.nodes:
+            return self.fail("the UI dump contains no %s window; saw %s" % (self.package, self.window_report))
         if self.rotation != "any" and self.root.get("rotation") != self.rotation:
             return self.fail(
                 "expected rotation %s but the dump reports %s"

@@ -548,6 +548,7 @@ rotate_to() {
 if ! rotate_to 1; then
     printf '::warning title=Android rotation::emulator image refused rotation; no landscape capture taken\n'
 else
+    sleep 2
     check_storage_ui review 1
     adb exec-out screencap -p > "$shots/home-landscape.png"
     test "$(stat -c '%s' "$shots/home-landscape.png")" -gt 10000
