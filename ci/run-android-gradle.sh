@@ -86,6 +86,17 @@ if [[ "$online" == true && "$first_status" == 1 ]] && retryable_failure "$log"; 
             final_status=$?
         fi
     fi
+    # A rate-limited attempt can leave a poisoned POM in the cache; the final
+    # attempt refreshes metadata so a truncated download is fetched again.
+    if [[ "$final_status" == 1 ]] && retryable_failure "$log.retry" &&
+        [[ " ${retry_args[*]} " != *" --refresh-dependencies "* ]]; then
+        echo '::warning title=Gradle dependency resolution::Rate-limited metadata may be stale; retrying once with refreshed dependencies'
+        if run_gradle "$log.retry" --refresh-dependencies "${retry_args[@]}"; then
+            exit 0
+        else
+            final_status=$?
+        fi
+    fi
     if [[ "$final_status" != 74 ]]; then
         python3 ci/gradle-diagnostic.py "$log.retry"
     fi

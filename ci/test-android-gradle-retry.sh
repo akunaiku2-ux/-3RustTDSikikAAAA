@@ -85,15 +85,18 @@ for mode in rate-limit-success rate-limit-failure; do
         test "$status" = 0
         test "$(cat "$SLEEPS")" = 20
         test "$(wc -l < "$CALLS")" = 2
+        ! grep -q -- '--refresh-dependencies' "$CALLS"
+        test "$(head -n 1 "$CALLS")" = "$(tail -n 1 "$CALLS")"
     else
         test "$status" = 1
         grep -Fq '::error title=Gradle repository status::HTTP 429' "$work/$mode.out"
-        # The repeated rate limit earns one longer backoff and a third attempt.
+        # Repeated rate limits earn one longer backoff, then a final attempt
+        # that refreshes metadata to drop any poisoned POM from the cache.
         test "$(cat "$SLEEPS")" = $'20\n60'
-        test "$(wc -l < "$CALLS")" = 3
+        test "$(wc -l < "$CALLS")" = 4
+        ! grep -q -- '--refresh-dependencies' <(head -n 3 "$CALLS")
+        grep -q -- '--refresh-dependencies' <(tail -n 1 "$CALLS")
     fi
-    test "$(head -n 1 "$CALLS")" = "$(tail -n 1 "$CALLS")"
-    ! grep -q -- '--refresh-dependencies' "$CALLS"
 done
 status=0
 : > "$CALLS"
