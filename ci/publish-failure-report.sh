@@ -60,11 +60,13 @@ git -C "$work" commit --quiet --allow-empty --message 'ci: initialize feedback r
 # Numeric file names sort chronologically; keep the newest `limit` reports.
 # Non-numeric names (manual probes, fixtures) are never counted and never kept:
 # they are not real runs and they would sort ahead of the newest reports.
-ls -1 "$work/reports" | grep -E '^[0-9]+\.md$' | sort -r \
+# `grep` returns 1 when nothing matches; under `pipefail` that would abort the
+# publisher exactly when the directory is already clean.
+{ ls -1 "$work/reports" | grep -E '^[0-9]+\.md$' || true; } | sort -r \
     | tail -n +$((limit + 1)) | while IFS= read -r old; do
     git -C "$work" rm --quiet "reports/$old" 2>/dev/null || rm -f "$work/reports/$old"
 done
-ls -1 "$work/reports" | grep -Ev '^[0-9]+\.md$' | while IFS= read -r stray; do
+{ ls -1 "$work/reports" | grep -Ev '^[0-9]+\.md$' || true; } | while IFS= read -r stray; do
     git -C "$work" rm --quiet "reports/$stray" 2>/dev/null || rm -f "$work/reports/$stray"
 done
 git -C "$work" add -A

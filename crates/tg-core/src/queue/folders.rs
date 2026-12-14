@@ -32,10 +32,10 @@ impl Queue {
         if parent == Some(folder) {
             return Err(QueueError::CorruptState);
         }
-        if let Some(parent) = parent {
-            if folder_parent(&tx, space, parent)?.is_none() {
-                return Err(QueueError::CorruptState);
-            }
+        if let Some(parent) = parent
+            && folder_parent(&tx, space, parent)?.is_none()
+        {
+            return Err(QueueError::CorruptState);
         }
         let moved = tx.execute(
             "UPDATE entries SET parent=?4
