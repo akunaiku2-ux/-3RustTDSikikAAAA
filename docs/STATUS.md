@@ -1,5 +1,15 @@
 # Status — 2026-12-14
 
+## Sesi `arena/456481c0-3rusttdsikikaaaa`
+
+**Irisan:** `Queue::prune_empty_folders` (`crates/tg-core/src/queue/tree.rs`) — hapus folder **bersarang** kosong (terdalam dulu) dalam satu transaksi; hanya folder terjangkau dari akar lewat baris folder; file tidak pernah dihapus/dipindah; folder yatim/siklus/lintas-scope dilaporkan `inconsistent_folders`; folder akar dipertahankan; indeks FTS di-rebuild di transaksi yang sama. Prasyarat aksi hapus folder UI; **belum ada pemanggil Android**.
+
+**Perbaikan regresi integrasi** (membuat build gagal sebelum sesi ini): `read_cancellable` terduplikasi di `manifest.rs`, definisi tes bersarang di `tests/byte_range.rs`, `&i64` pada `entry(parent)` di pemangkas folder, dan binding `mut` tak perlu di tes. Ditambah urutan deterministik daftar pustaka native di `ci/apk-verify.sh` dan `ci/android-arm64-device-smoke.sh`.
+
+**Kanal bukti CI:** `ci/publish-failure-report.sh` (dipakai `ci.yml` + `f4-android-startup.yml`) menulis laporan teredaksi ke cabang `ci-feedback` (`reports/<run_id>.md`, 30 terbaru) dan artefak `rust-diagnostics`, karena host log mentah tidak terjangkau dari sandbox. `verify` kini memisahkan pemeriksaan format dari lint/tes.
+
+[HASIL-CI] `63cc621088c675d8393fb00c99444cadeb10e7b5`: [CI 49250129378](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49250129378) **success** (`verify`, `android-debug`, `report`; artefak `tg-cloud-arm64-v8a-debug`, `ci-report`); [Linux ARM64 49250113497](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49250113497) **success**. [Smoke emulator 49250113511](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49250113511): `minifiedSmoke` **success**; `debug` gagal karena HTTP 429 Maven Central (bukan kode) dan dijalankan ulang. G-F3/G-F4 tetap terbuka; tidak ada perangkat fisik, login Telegram, atau parity Compose.
+
 ## Sesi aktif — `arena/200b9864-3rusttdsikikaaaa`
 
 - [Draft PR #23](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/23): pembacaan verifikasi dan byte-range mengulang I/O `Interrupted` dengan pemeriksaan pembatalan. [CI 49226973394](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49226973394) job `verify` dan [Linux ARM64 49226973415](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49226973415) lulus untuk `dc2173fae778971e1f8db8de220400c7c20a5eea`. Ini bukti host, bukan hasil Android pada revisi berikutnya.
