@@ -412,7 +412,7 @@ fn queue_counts_are_aggregated_and_do_not_change_scheduler_state()
     let queue = Queue::open(&path)?;
     let ids = (1..=5)
         .map(|object| queue.enqueue(FIRST, object))
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<Vec<_>, _>>()?;
     let db = rusqlite::Connection::open(&path)?;
     db.execute(
         "UPDATE jobs SET state=1, lease_until=50 WHERE id=?1",
