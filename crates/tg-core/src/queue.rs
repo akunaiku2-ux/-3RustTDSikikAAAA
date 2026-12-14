@@ -18,7 +18,7 @@ pub use snapshot::{SnapshotAudit, SnapshotPolicy, SnapshotReferencePage};
 pub use status::QueueOverview;
 use std::path::Path;
 use std::sync::Arc;
-pub use sync::{SyncKind, SyncOp, SyncSummary, validate_op as validate_sync_op};
+pub use sync::{SyncKind, SyncOp, SyncSummary, validate_op};
 pub use tree::TreePrune;
 pub use upload::UploadStep;
 use worker::{ClaimMode, Dispatch};

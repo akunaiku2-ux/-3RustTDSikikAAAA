@@ -23,7 +23,7 @@ pub use queue::{
     FolderDelete, FolderEntry, Job, JobState, Lease, Queue, QueueError, QueueOverview,
     RecoveryStep, SavedByteRange, SavedDownload, SavedDownloadError, SearchHit, SnapshotAudit,
     SnapshotIdle, SnapshotPolicy, SnapshotReferencePage, SnapshotTick, Space, SyncKind, SyncOp,
-    SyncSummary, TreePrune, UploadStep, validate_sync_op,
+    SyncSummary, TreePrune, UploadStep, validate_op as validate_sync_op,
 };
 pub use sync_bridge::{SyncApplyResult, SyncOperation, SyncOperationKind, parse_operation};
 pub use transfer::{PartStore, StoreError, StoreProof, TransferError, UploadPlan, UploadTarget};

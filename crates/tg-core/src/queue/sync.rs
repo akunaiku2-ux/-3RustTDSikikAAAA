@@ -116,7 +116,7 @@ impl Queue {
     }
 }
 
-pub(super) fn validate_op(op: &SyncOp) -> Result<(), QueueError> {
+pub fn validate_op(op: &SyncOp) -> Result<(), QueueError> {
     if op.hlc <= 0 || op.object <= 0 {
         return Err(QueueError::InvalidInput);
     }
