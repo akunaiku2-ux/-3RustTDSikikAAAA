@@ -247,6 +247,16 @@ check_storage_ui() {
     printf 'Expected storage status (%s) not found in the application UI\n' "$expected" >&2
     # Keep the last device dump parseable for triage; it is synthetic fixture UI only.
     [[ -s $work/ui.xml ]] && cp "$work/ui.xml" "${artifacts:-$PWD}/last-ui-dump.xml" 2>/dev/null || true
+    # Synthetic fixture UI on a disposable emulator: bounded label output is safe here and
+    # is the only way to see a hosted emulator's screen from the review sandbox.
+    python3 - "$work/ui.xml" "$pkg" <<'PYLABELS' >&2 || true
+import sys, xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+labels = [n.get("text") or n.get("content-desc") or "" for n in root.iter("node")
+          if n.get("package") == sys.argv[2]]
+for label in labels[:14]:
+    print("::notice title=UI label::%s" % label[:48].replace("\n", " "))
+PYLABELS
     printf '::notice title=UI dump::app window nodes %s\n' \
         "$(python3 -c 'import sys,xml.etree.ElementTree as E;r=E.parse(sys.argv[1]).getroot();n=[x for x in r.iter("node") if x.get("package")==sys.argv[2]];print(len(n), "of", len(list(r.iter("node"))), "nodes; rotation", r.get("rotation"))' "$work/ui.xml" "$pkg" 2>/dev/null || echo 'unreadable')"
     # The reason names a missing label or a wrong count; it never contains screen text.
