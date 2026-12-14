@@ -76,10 +76,38 @@ jobs:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Format, lint, test and compile Rust
         run: |
-          cargo fmt --all --check
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
-          cargo build --workspace --locked
+          set -uo pipefail
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          # Raw logs live on a host this project does not mirror; surface compiler and
+          # test diagnostics as annotations so a failure is reviewable without them.
+          # Run the gates one by one: a single pipeline would report only the first
+          # command's status and hide a failing clippy or test.
+          export PATH="$HOME/.cargo/bin:$PATH"
+          status=0
+          for step in 'cargo fmt --all --check' \
+                      'cargo clippy --workspace --all-targets --locked -- -D warnings' \
+                      'cargo test --workspace --locked' \
+                      'cargo build --workspace --locked'; do
+            eval "$step" 2>&1 | tee -a "$log"
+            status=${PIPESTATUS[0]}
+            (( status == 0 )) || break
+          done
+          if (( status != 0 )); then
+            {
+              echo '## Rust failure summary'
+              echo '```'
+              grep -E -m 40 '^(error(\[[A-Z0-9]+\])?:|test result:|failures:|---- .* stdout ----|thread .* panicked)' "$log" || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -E -m 10 '^error(\[[A-Z0-9]+\])?:' "$log" | while IFS= read -r line; do
+              echo "::error title=Rust::${line}"
+            done
+            grep -E -m 10 '^(---- .* stdout ----|thread .* panicked)' "$log" | while IFS= read -r line; do
+              echo "::error title=Rust test::${line}"
+            done
+            exit "$status"
+          fi
 
   android-debug:
     needs: verify
