@@ -78,6 +78,6 @@ jobs:
           cargo test --workspace --locked --target aarch64-unknown-linux-gnu 2>&1 | tee rust-arm64-test.log
           status=${PIPESTATUS[0]}
           if [[ $status != 0 ]]; then
-            python3 ci/rust-diagnostic.py rust-arm64-test.log
+            python3 ci/rust-diagnostic.py --blocks rust-arm64-test.log
             exit "$status"
           fi

@@ -77,7 +77,10 @@ jobs:
       - name: Format, lint, test and compile Rust
         run: |
           set -o pipefail
-          cargo fmt --all --check
+          if ! cargo fmt --all --check > rust-fmt.log 2>&1; then
+            python3 ci/rust-diagnostic.py --diff rust-fmt.log
+            exit 1
+          fi
           for step in clippy test build; do
             case "$step" in
               clippy) cargo clippy --workspace --all-targets --locked -- -D warnings ;;
@@ -87,7 +90,7 @@ jobs:
             status=${PIPESTATUS[0]}
             if [[ $status != 0 ]]; then
               # Annotations stay reachable when hosted logs are not.
-              python3 ci/rust-diagnostic.py "rust-$step.log"
+              python3 ci/rust-diagnostic.py --blocks "rust-$step.log"
               exit "$status"
             fi
           done

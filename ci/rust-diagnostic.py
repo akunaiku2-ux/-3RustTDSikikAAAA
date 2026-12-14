@@ -12,9 +12,19 @@ CONTEXT = 6
 PATH = re.compile(r"/home/runner/work/[^/\s]+/[^/\s]+/")
 START = re.compile(r"^(error(\[[A-Z0-9]+\])?(:|\[)|warning:)")
 
-path = sys.argv[1]
+mode = sys.argv[1]
+path = sys.argv[2]
 with open(path, encoding="utf-8", errors="replace") as handle:
     lines = [PATH.sub("", line.rstrip()) for line in handle]
+
+if mode == "--diff":
+    # rustfmt --check prints a unified diff; emit it verbatim so it can be applied.
+    text = "\n".join(lines)
+    chunk = 3000
+    for number, start in enumerate(range(0, max(len(text), 1), chunk), 1):
+        message = text[start:start + chunk].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        print(f"::error title=rustfmt diff part {number}::{message}")
+    raise SystemExit(0)
 
 blocks = []
 index = 0

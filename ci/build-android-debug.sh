@@ -38,7 +38,11 @@ test -x "$JAVA_HOME/bin/java"
 stage=rust-target
 rustup target add "$target"
 stage=rust-build
-cargo build --locked --release --lib --target "$target"
+if ! cargo build --locked --release --lib --target "$target" 2>&1 | tee rust-android-build.log; then
+    # Hosted logs may be unreachable for an agent; annotations are not.
+    python3 ci/rust-diagnostic.py --blocks rust-android-build.log || true
+    exit 1
+fi
 stage=stage-native-library
 rm -rf -- android/app/build/rust-libs android/app/build/rust-kotlin
 install -Dm644 "target/$target/release/libtg_core.so" \
