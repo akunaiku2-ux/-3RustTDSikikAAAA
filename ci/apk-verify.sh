@@ -30,5 +30,10 @@ while IFS= read -r lib; do
     '
     printf '::notice title=Native library size::%s: %s bytes\n' "$lib" "$(stat -c '%s' "$work/library.so")"
 done < "$work/libraries"
+# minSdk 26 means native multidex: more than one dex is valid and expected with Compose,
+# but the count is asserted so an accidental configuration change is visible in the log.
+dexes=$(unzip -Z1 "$apk" | grep -Ec '^classes[0-9]*\.dex$')
+(( dexes >= 1 && dexes <= 8 )) || { echo "Unexpected dex count: $dexes" >&2; exit 1; }
+printf '::notice title=APK classes::%s dex file(s)\n' "$dexes"
 printf '::notice title=APK size::APK: %s bytes\n' "$bytes"
 sha256sum -- "$apk"

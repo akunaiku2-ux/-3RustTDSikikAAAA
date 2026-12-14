@@ -75,9 +75,7 @@ jobs:
       - name: Execute native Rust tests (including offline crash and reopen)
         run: |
           set -o pipefail
-          cargo test --workspace --locked --target aarch64-unknown-linux-gnu 2>&1 | tee rust-arm64-test.log
-          status=${PIPESTATUS[0]}
-          if [[ $status != 0 ]]; then
+          if ! cargo test --workspace --locked --target aarch64-unknown-linux-gnu 2>&1 | tee rust-arm64-test.log; then
             python3 ci/rust-diagnostic.py --blocks rust-arm64-test.log
-            exit "$status"
+            exit 1
           fi
