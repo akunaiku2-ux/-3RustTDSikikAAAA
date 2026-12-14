@@ -6,7 +6,7 @@ mod status;
 mod upload;
 mod worker;
 
-pub use download::SavedDownloadError;
+pub use download::{SavedByteRange, SavedDownload, SavedDownloadError};
 pub use index::{FolderEntry, SearchHit};
 pub use recovery::RecoveryStep;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
