@@ -253,8 +253,8 @@ fn renaming_an_entry_keeps_search_and_scope_isolated() -> Result<(), Box<dyn std
 }
 
 #[test]
-fn folder_path_is_root_first_and_refuses_dangling_parents()
--> Result<(), Box<dyn std::error::Error>> {
+fn folder_path_is_root_first_and_refuses_dangling_parents() -> Result<(), Box<dyn std::error::Error>>
+{
     let scratch = Scratch::create()?;
     let path = scratch.path().join("folders.db");
     let mut queue = Queue::open(&path)?;

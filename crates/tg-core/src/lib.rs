@@ -9,11 +9,11 @@ mod queue;
 mod transfer;
 
 pub use bridge::{FolderPruneOutcome, FolderPruneResult, LocalStorageStatus, classify_prune};
+pub use byte_range::{ByteRangeError, ByteSelection, PartSlice};
 pub use folders_bridge::{
     FolderChildren, FolderDeleteResult, FolderNode, FolderOpOutcome, FolderPath,
     classify_folder_error,
 };
-pub use byte_range::{ByteRangeError, ByteSelection, PartSlice};
 pub use manifest::{
     DEFAULT_PART_BYTES, DownloadError, Manifest, Part, publish_verified,
     publish_verified_cancellable,
