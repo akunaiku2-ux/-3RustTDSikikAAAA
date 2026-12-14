@@ -498,13 +498,21 @@ tap_node menu
 sleep 1
 adb exec-out screencap -p > "$shots/drawer.png"
 test "$(stat -c '%s' "$shots/drawer.png")" -gt 10000
-# Dismiss the drawer (scrim tap), then capture Day and Night by toggling system theme.
-adb shell input tap 360 600
-sleep 1
-ui_dump "$work/ui.xml"
-if tap_node menu; then
-    adb shell input keyevent KEYCODE_BACK
-fi
+# Dismiss the drawer, then capture Day and Night by toggling system theme. Back closes a
+# Compose drawer; the tap is only a fallback for a drawer that ignored the first Back.
+logout_drawer() {
+    local attempt
+    for attempt in 1 2 3; do
+        adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+        sleep 1
+        if ui_dump "$work/ui.xml" && tap_node menu >/dev/null 2>&1; then
+            return 0
+        fi
+    done
+    printf '::error title=Android drawer::the drawer did not close after three attempts\n' >&2
+    return 1
+}
+logout_drawer
 adb shell "cmd uimode night yes" >/dev/null 2>&1 || true
 sleep 2
 adb exec-out screencap -p > "$shots/home-night.png"
