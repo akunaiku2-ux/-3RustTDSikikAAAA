@@ -536,6 +536,10 @@ if ! tap_node menu >/dev/null 2>&1; then
     exit 1
 fi
 echo '::notice title=Android UI screenshots::Home, drawer and night theme captured on the disposable emulator'
+# The reachability check above opened the drawer; start clean so the rotation capture
+# shows the home screen and not the open drawer.
+timeout 10 adb shell am force-stop "$pkg"
+open_and_check review
 stage=rotate-app-landscape
 # The activity declares configChanges, so the same Compose tree is re-laid out instead of
 # being recreated: the queue counts must still be on screen and the database unchanged.
