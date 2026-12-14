@@ -7,7 +7,8 @@ tools="$ANDROID_HOME/build-tools/37.0.0"
 objdump="$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
 max_bytes=$(cat ci/apk-max-bytes.txt)
 bytes=$(stat -c '%s' -- "$apk")
-(( bytes <= max_bytes )) || { echo "APK $bytes exceeds byte budget $max_bytes" >&2; exit 1; }
+(( bytes <= max_bytes )) || { printf '::error title=APK budget::%s bytes exceeds budget %s\n' "$bytes" "$max_bytes" >&2; exit 1; }
+printf '::notice title=APK budget::%s of %s bytes used\n' "$bytes" "$max_bytes"
 
 "$tools/zipalign" -c -P 16 -v 4 "$apk"
 "$tools/apksigner" verify --verbose --min-sdk-version 26 "$apk"
@@ -19,15 +20,21 @@ grep -Fxq 'lib/arm64-v8a/libtg_core.so' "$work/libraries"
 grep -Fxq 'lib/arm64-v8a/libjnidispatch.so' "$work/libraries"
 while IFS= read -r lib; do
     if [[ ! "$lib" =~ ^lib/arm64-v8a/[a-zA-Z0-9_.+-]+\.so$ ]]; then
-        echo 'Unexpected native APK entry' >&2
+        printf '::error title=APK ABI::unexpected native entry %s\n' "$lib" >&2
         exit 1
     fi
     unzip -p "$apk" "$lib" > "$work/library.so"
-    "$objdump" -f "$work/library.so" | grep 'architecture: aarch64'
-    "$objdump" -p "$work/library.so" | awk '
+    if ! "$objdump" -f "$work/library.so" | grep -q 'architecture: aarch64'; then
+        printf '::error title=APK ABI::%s is not aarch64\n' "$lib" >&2
+        exit 1
+    fi
+    if ! "$objdump" -p "$work/library.so" | awk '
         $1 == "LOAD" { segments++; if ($NF !~ /^2\*\*[0-9]+$/ || substr($NF, 4) + 0 < 14) bad = 1 }
         END { exit (!segments || bad) }
-    '
+    '; then
+        printf '::error title=APK alignment::%s lacks 16 KiB-aligned LOAD segments\n' "$lib" >&2
+        exit 1
+    fi
     printf '::notice title=Native library size::%s: %s bytes\n' "$lib" "$(stat -c '%s' "$work/library.so")"
 done < "$work/libraries"
 # minSdk 26 means native multidex: more than one dex is valid and expected with Compose,
