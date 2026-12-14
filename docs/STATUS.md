@@ -11,6 +11,14 @@
 - [KEPUTUSAN] Cermin Maven Central (init script) menggantikan percobaan retry berulang; lihat `DECISION_LOG.md`. Alasan: 429 Maven Central pada runner bersama GitHub, bukan cacat kode.
 - [BATAS] Belum ada login Telegram, upload/download, streaming, torrent, atau Sinkron Folder. UI menampilkan status "Telegram nonaktif" secara jujur.
 
+- [HASIL-CI] **Semua workflow hijau pada `44ccfbe`** (setelah merge `main`, termasuk `prune_empty_folders`):
+  [CI 49287868491](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49287868491) success,
+  [ARM64 Linux host 49287868557](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49287868557) success,
+  [F4 Android startup smoke 49287868478](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49287868478) success (debug + minified/R8).
+  Dispatch duplikat smoke [49287886211](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49287886211) gagal hanya karena Maven Central HTTP 429 pada resolusi plugin (infrastruktur; run kembar pada commit sama lulus).
+- [KEPUTUSAN] `android/gradle.properties` menaikkan anggaran retry repository Gradle (`org.gradle.internal.repository.max.tentatives=6`, `initial.backoff=2000`) di samping cermin dan satu retry job; diagnostik kini menyebut repositori yang dicari.
+- [CATATAN] PR #25 konflik dengan `main` sudah di-resolve (dua tes baru dipertahankan, langkah gate Rust `main` diambil, dua jalur retry Gradle disatukan). PR berstatus MERGEABLE pada `a79c964`.
+
 ## Sesi `arena/456481c0-3rusttdsikikaaaa`
 
 **Irisan:** `Queue::prune_empty_folders` (`crates/tg-core/src/queue/tree.rs`) — hapus folder **bersarang** kosong (terdalam dulu) dalam satu transaksi; hanya folder terjangkau dari akar lewat baris folder; file tidak pernah dihapus/dipindah; folder yatim/siklus/lintas-scope dilaporkan `inconsistent_folders`; folder akar dipertahankan; indeks FTS di-rebuild di transaksi yang sama. Prasyarat aksi hapus folder UI; **belum ada pemanggil Android**.
