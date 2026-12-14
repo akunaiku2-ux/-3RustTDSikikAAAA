@@ -40,6 +40,7 @@ if git -C "$work" fetch --quiet --depth=1 origin "$branch"; then
     git -C "$work" reset --quiet --hard FETCH_HEAD
 fi
 mkdir -p "$work/reports"
+git -C "$work" commit --quiet --allow-empty --message 'ci: initialize feedback reports'
 {
     printf '# Run %s\n\n' "$GITHUB_RUN_ID"
     printf -- '- Workflow: %s\n' "${GITHUB_WORKFLOW:-unknown}"
@@ -55,7 +56,11 @@ ls -1 "$work/reports" | sort -r | tail -n +$((limit + 1)) | while IFS= read -r o
     git -C "$work" rm --quiet "reports/$old" 2>/dev/null || rm -f "$work/reports/$old"
 done
 git -C "$work" add -A
-git -C "$work" commit --quiet --message "ci: report for run ${GITHUB_RUN_ID}"
+git -C "$work" commit --quiet --message "ci: report for run ${GITHUB_RUN_ID}" --allow-empty
+if git -C "$work" diff --quiet FETCH_HEAD 2>/dev/null; then
+    echo 'Report identical to the existing one; nothing pushed'
+    exit 0
+fi
 git -C "$work" push --quiet \
     "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${branch}"
 echo "Published reports/${GITHUB_RUN_ID}.md to ${branch}"
