@@ -82,15 +82,16 @@ fn titles(queue: &Queue, space: Space) -> Result<Vec<(i64, String, bool)>, Queue
 #[test]
 fn applying_the_same_batch_in_any_order_yields_the_same_projection()
 -> Result<(), Box<dyn std::error::Error>> {
+    // (hlc, object, writer, kind)
     type Batch = (i64, i64, u8, SyncKind);
     let batch: Vec<Batch> = vec![
         (10, 10, 1, put("Folder", true)),
         (11, 11, 1, put("Report", false)),
         (12, 20, 1, put("Tmp", false)),
-        (13, 14, 2, rename("Report final")),
-        (14, 13, 1, move_to(Some(10))),
-        (15, 15, 1, move_to(None)),
-        (16, 16, 2, SyncKind::Delete),
+        (14, 11, 2, rename("Report final")),
+        (13, 11, 1, move_to(Some(10))),
+        (15, 11, 1, move_to(None)),
+        (16, 20, 2, SyncKind::Delete),
     ];
     let orders: [&[usize]; 4] = [
         &[0, 1, 2, 3, 4, 5, 6],
