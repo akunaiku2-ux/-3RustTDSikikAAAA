@@ -160,6 +160,22 @@ pub(crate) fn check_cancel(keep_going: &mut impl FnMut() -> bool) -> Result<(), 
     }
 }
 
+// Interrupted reads have made no progress. Recheck cancellation before retrying,
+// including during the EOF probe, rather than turning a transient signal into failure.
+pub(crate) fn read_cancellable(
+    source: &mut impl Read,
+    buffer: &mut [u8],
+    keep_going: &mut impl FnMut() -> bool,
+) -> Result<usize, DownloadError> {
+    loop {
+        check_cancel(keep_going)?;
+        match source.read(buffer) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => return result.map_err(DownloadError::from),
+        }
+    }
+}
+
 fn assemble<R: Read>(
     manifest: &Manifest,
     open_part: &mut impl FnMut(usize) -> Option<R>,
@@ -190,7 +206,7 @@ pub(crate) fn verify_part_into(
     let mut hasher = Sha256::new();
     while bounded.limit() != 0 {
         check_cancel(keep_going)?;
-        let count = bounded.read(buffer)?;
+        let count = read_cancellable(&mut bounded, buffer, keep_going)?;
         if count == 0 {
             return Err(DownloadError::WrongLength);
         }
@@ -198,7 +214,7 @@ pub(crate) fn verify_part_into(
         sink.write_all(&buffer[..count])?;
     }
     check_cancel(keep_going)?;
-    if bounded.into_inner().read(&mut buffer[..1])? != 0 {
+    if read_cancellable(&mut bounded.into_inner(), &mut buffer[..1], keep_going)? != 0 {
         return Err(DownloadError::WrongLength);
     }
     let actual: [u8; 32] = hasher.finalize().into();

@@ -23,3 +23,4 @@
 - 2026-12-13 — F4 mulai dari SQLite privat pada `Dispatchers.IO`, tanpa layar palsu/izin jaringan. Binding UniFFI dihasilkan dari ELF; artifact JNA/compiler bundle dikunci SHA-256. Bukti fisik dan lisensi transitif rilis tetap terpisah.
 - 2026-12-14 — Hilangkan `expect` pada cleanup snapshot privat: hard-link memakai path lokal yang telah divalidasi dan cleanup mengembalikan error bertipe bila guard sudah dilepas; uji mengunci bahwa menghapus nama staging tidak menghapus inode yang dipublikasikan.
 - 2026-12-14 — Tidak ada screenshot Telegram dari pengguna pada sesi ini; lanjutkan memakai token/hipotesis terdokumentasi tanpa klaim parity dan tandai review visual pengguna sebagai pekerjaan terbuka.
+- 2026-12-14 — Pembacaan part dan rentang mengulang `Interrupted` dengan memeriksa pembatalan pada setiap percobaan; error I/O lain tetap gagal, dan I/O yang sedang terblokir tetap tidak bisa diinterupsi.

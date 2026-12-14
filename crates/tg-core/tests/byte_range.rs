@@ -209,3 +209,69 @@ fn cancelling_writer_stops_before_opening_next_part() -> Result<(), Box<dyn std:
     assert!(!active.get());
     Ok(())
 }
+
+#[test]
+fn interrupted_reads_retry_and_remain_cancellable() -> Result<(), Box<dyn std::error::Error>> {
+    use std::cell::Cell;
+    use std::io::{self, Cursor, Read, Seek, SeekFrom};
+    use tg_core::DownloadError;
+
+    struct InterruptedReader<'a> {
+        inner: Cursor<&'a [u8]>,
+        remaining: usize,
+        calls: &'a Cell<usize>,
+    }
+    impl Read for InterruptedReader<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.calls.set(self.calls.get() + 1);
+            if self.remaining > 0 {
+                self.remaining -= 1;
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            self.inner.read(buffer)
+        }
+    }
+    impl Seek for InterruptedReader<'_> {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.inner.seek(pos)
+        }
+    }
+
+    let manifest = payload_manifest(&[b"abcd"])?;
+    let selection = manifest.select_bytes(Some("bytes=1-2"))?;
+    let calls = Cell::new(0);
+    let mut output = Vec::new();
+    selection.copy_verified(
+        |_| {
+            Some(InterruptedReader {
+                inner: Cursor::new(b"abcd"),
+                remaining: 2,
+                calls: &calls,
+            })
+        },
+        &mut output,
+        || true,
+    )?;
+    assert_eq!(output, b"bc");
+    assert!(calls.get() >= 4);
+
+    calls.set(0);
+    output.clear();
+    assert!(matches!(
+        selection.copy_verified(
+            |_| {
+                Some(InterruptedReader {
+                    inner: Cursor::new(b"abcd"),
+                    remaining: usize::MAX,
+                    calls: &calls,
+                })
+            },
+            &mut output,
+            || calls.get() < 3,
+        ),
+        Err(DownloadError::Cancelled)
+    ));
+    assert_eq!(calls.get(), 3);
+    assert!(output.is_empty());
+    Ok(())
+}
