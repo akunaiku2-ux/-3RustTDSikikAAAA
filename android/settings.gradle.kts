@@ -26,4 +26,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "TG Cloud"
 include(":app")
-include(":core-designsystem")
+// The F2 spike probes copy this file into a minimal project that contains
+// only their fixture app, so the design-system module may be absent there.
+if (file("core-designsystem").isDirectory) {
+    include(":core-designsystem")
+}
