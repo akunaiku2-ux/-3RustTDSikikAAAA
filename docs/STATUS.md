@@ -1,6 +1,12 @@
 # Status — 2026-12-14
 
-## Posisi terbaru
+## Sesi aktif — `arena/200b9864-3rusttdsikikaaaa`
+
+- [Draft PR #23](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/23): pembacaan verifikasi dan byte-range mengulang I/O `Interrupted` dengan pemeriksaan pembatalan. [CI 49226973394](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49226973394) job `verify` dan [Linux ARM64 49226973415](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49226973415) lulus untuk `dc2173fae778971e1f8db8de220400c7c20a5eea`. Ini bukti host, bukan hasil Android pada revisi berikutnya.
+- Smoke F4 diperluas untuk menguji status selesai dan sumber lokal perlu diperbaiki melalui SQLite → Rust → UniFFI → Android. Fixture sumber terblokir juga mencakup pekerjaan siap agar prioritas ringkasan diuji. Hasil smoke baru belum dikonfirmasi.
+- G-F3/G-F4 tetap terbuka. Berikutnya: rancangan intake SAF ke snapshot privat dengan batas ruang dan pembatalan; pemilih saat ini masih baca-saja. Tidak ada login, akses Telegram, atau rilis baru.
+
+## Posisi sebelumnya
 
 **Sesi saat ini:** branch `arena/456481c0-3rusttdsikikaaaa` dari `a3278c4a279f373f0f53b0b024c44b8f5f77a23f`. Irisan berikutnya adalah operasi pohon folder yang aman: `Queue::prune_empty_folders` menghapus folder **bersarang** yang kosong (terdalam dulu) dalam satu transaksi, hanya untuk folder yang terjangkau dari akar, tidak pernah menghapus/memindahkan file, dan melaporkan folder yatim/siklus/lintas-scope sebagai `inconsistent_folders`. Ini prasyarat untuk aksi hapus folder di UI; belum ada pemanggil Android. Bukti CI untuk perubahan ini menyusul di bawah setelah run selesai.
 
