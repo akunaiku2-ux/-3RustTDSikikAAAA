@@ -93,7 +93,12 @@ aapt="$ANDROID_HOME/build-tools/37.0.0/aapt2"
 verify_smoke_apk() {
     local input=$1
     unzip -Z1 "$input" | awk '/^lib\// && !/\/$/' | sort > "$work/libs"
-    diff -u <(printf '%s\n' lib/x86_64/libjnidispatch.so lib/x86_64/libtg_core.so) "$work/libs"
+    # Compose UI pulls in androidx.graphics.path, which ships its own JNI
+    # library alongside JNA and the Rust core.
+    if ! diff -u <(printf '%s\n' lib/x86_64/libandroidx.graphics.path.so lib/x86_64/libjnidispatch.so lib/x86_64/libtg_core.so) "$work/libs"; then
+        echo "::error title=Smoke APK native libraries::expected graphics.path, libjnidispatch and libtg_core, found: $(paste -sd' ' "$work/libs")"
+        return 1
+    fi
     "$aapt" dump badging "$input" > "$work/badging"
     grep -Fq "package: name='$pkg' " "$work/badging"
     grep -Fxq 'application-debuggable' "$work/badging"

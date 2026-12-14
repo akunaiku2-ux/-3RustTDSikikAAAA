@@ -1,104 +1,60 @@
 package app.tgcloud.drive
 
-import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.view.Gravity
-import android.view.View
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.Executor
 import uniffi.tg_core.LocalStorageStatus
 import uniffi.tg_core.prepareLocalStorage
 
-class MainActivity : Activity() {
-    // The pinned core coroutine jar does not install an Android Main dispatcher.
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val main = Executor { task -> check(mainHandler.post(task)) }.asCoroutineDispatcher()
-    private val scope = CoroutineScope(SupervisorJob() + main)
+class MainActivity : ComponentActivity() {
+    // kotlinx-coroutines-android installs the Main dispatcher; the scope is
+    // cancelled with the Activity so no coroutine outlives it.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private lateinit var storageNotice: TextView
-    private lateinit var queueSummary: TextView
-    private lateinit var retryStorageButton: Button
     private var openingStorage = false
-
-    private lateinit var pickerButton: Button
-    private lateinit var probeStatus: TextView
     private var pickerPending = false
+
+    private var noticeRes by mutableStateOf(R.string.storage_opening)
+    private var summaryRes by mutableStateOf<Int?>(null)
+    private var retryVisible by mutableStateOf(false)
+    private var pickEnabled by mutableStateOf(true)
+    private var probe by mutableStateOf<ProbeState>(ProbeState.Hint)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        storageNotice = TextView(this).apply {
-            gravity = Gravity.CENTER
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
-        queueSummary = TextView(this).apply {
-            gravity = Gravity.CENTER
-            visibility = View.GONE
-        }
-        retryStorageButton = Button(this).apply {
-            setText(R.string.storage_retry)
-            setAllCaps(false)
-            visibility = View.GONE
-            setOnClickListener { refreshStorage() }
-        }
         pickerPending = savedInstanceState?.getBoolean(PICKER_PENDING) == true
-        pickerButton = Button(this).apply {
-            setText(R.string.file_probe_pick)
-            setAllCaps(false)
-            isEnabled = !pickerPending
-            setOnClickListener { openFilePicker() }
+        pickEnabled = !pickerPending
+        setContent {
+            StorageStartupScreen(
+                noticeRes = noticeRes,
+                summaryRes = summaryRes,
+                retryVisible = retryVisible,
+                onRetry = ::refreshStorage,
+                pickEnabled = pickEnabled,
+                onPick = ::openFilePicker,
+                probe = probe,
+            )
         }
-        probeStatus = TextView(this).apply {
-            gravity = Gravity.CENTER
-            setText(R.string.file_probe_hint)
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
-        val inset = (24 * resources.displayMetrics.density).toInt()
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(inset, inset, inset, inset)
-            addView(storageNotice)
-            addView(queueSummary, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = inset })
-            addView(retryStorageButton, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = inset })
-            addView(pickerButton, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = inset })
-            addView(probeStatus)
-        }
-        setContentView(ScrollView(this).apply {
-            isFillViewport = true
-            addView(panel)
-        })
         refreshStorage()
     }
 
     private fun refreshStorage() {
         if (openingStorage) return
         openingStorage = true
-        retryStorageButton.visibility = View.GONE
-        queueSummary.visibility = View.GONE
-        storageNotice.setText(R.string.storage_opening)
+        retryVisible = false
+        summaryRes = null
+        noticeRes = R.string.storage_opening
         scope.launch {
             val status = withContext(Dispatchers.IO) { openStorage() }
             val summary = when (status) {
@@ -113,26 +69,26 @@ class MainActivity : Activity() {
             openingStorage = false
             when {
                 status == LocalStorageStatus.UNSUPPORTED_SCHEMA -> {
-                    storageNotice.setText(R.string.storage_unsupported_schema)
+                    noticeRes = R.string.storage_unsupported_schema
                 }
                 summary == null -> {
-                    storageNotice.setText(R.string.storage_unavailable)
-                    retryStorageButton.visibility = View.VISIBLE
+                    noticeRes = R.string.storage_unavailable
+                    retryVisible = true
                 }
                 else -> {
-                    storageNotice.setText(R.string.storage_ready)
-                    queueSummary.setText(summary)
-                    queueSummary.visibility = View.VISIBLE
+                    noticeRes = R.string.storage_ready
+                    summaryRes = summary
                 }
             }
         }
     }
 
-    // Activity's platform API avoids adding AndroidX just for this one temporary grant.
+    // The local-only extra is not part of the standard result contract, so the
+    // probe keeps the platform result API that the F4 smoke flow documents.
     @Suppress("DEPRECATION")
     private fun openFilePicker() {
         pickerPending = true
-        pickerButton.isEnabled = false
+        pickEnabled = false
         try {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -141,8 +97,8 @@ class MainActivity : Activity() {
             }, PICK_FILE)
         } catch (_: ActivityNotFoundException) {
             pickerPending = false
-            pickerButton.isEnabled = true
-            probeStatus.setText(R.string.file_probe_unavailable)
+            pickEnabled = true
+            probe = ProbeState.PickerUnavailable
         }
     }
 
@@ -152,26 +108,24 @@ class MainActivity : Activity() {
         if (requestCode != PICK_FILE) return
         pickerPending = false
         if (resultCode != RESULT_OK) {
-            pickerButton.isEnabled = true
-            probeStatus.setText(R.string.file_probe_cancelled)
+            pickEnabled = true
+            probe = ProbeState.Cancelled
             return
         }
         val uri = data?.data
         if (uri == null) {
-            pickerButton.isEnabled = true
-            probeStatus.setText(R.string.file_probe_unreadable)
+            pickEnabled = true
+            probe = ProbeState.Unreadable
             return
         }
-        probeStatus.setText(R.string.file_probe_reading)
+        probe = ProbeState.Reading
         scope.launch {
-            when (val result = probeSelectedFile(contentResolver, uri)) {
-                is FileProbe.Readable -> probeStatus.text = resources.getQuantityString(
-                    R.plurals.file_probe_readable, result.bytes, result.bytes,
-                )
-                FileProbe.TooLarge -> probeStatus.setText(R.string.file_probe_too_large)
-                FileProbe.Unreadable -> probeStatus.setText(R.string.file_probe_unreadable)
+            probe = when (val result = probeSelectedFile(contentResolver, uri)) {
+                is FileProbe.Readable -> ProbeState.Readable(result.bytes)
+                FileProbe.TooLarge -> ProbeState.TooLarge
+                FileProbe.Unreadable -> ProbeState.Unreadable
             }
-            pickerButton.isEnabled = true
+            pickEnabled = true
         }
     }
 
@@ -180,10 +134,12 @@ class MainActivity : Activity() {
         outState.putBoolean(PICKER_PENDING, pickerPending)
     }
 
+    private fun localDatabasePath(): String = getDatabasePath("offline.db").apply {
+        parentFile?.mkdirs()
+    }.absolutePath
+
     private suspend fun openStorage(): LocalStorageStatus = try {
-        prepareLocalStorage(getDatabasePath("offline.db").apply {
-            parentFile?.mkdirs()
-        }.absolutePath)
+        prepareLocalStorage(localDatabasePath())
     } catch (_: LinkageError) {
         LocalStorageStatus.UNAVAILABLE
     }
