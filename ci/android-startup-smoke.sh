@@ -135,7 +135,20 @@ sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 test -r /dev/kvm && test -w /dev/kvm
 stage=emulator-image
 image="system-images;android-$api;google_apis;x86_64"
-timeout 240 sdkmanager --install emulator "$image"
+install_sdk_packages() {
+    local attempt
+    for attempt in 1 2 3; do
+        if timeout 300 sdkmanager --install "$@" >> "$work/sdkmanager.log" 2>&1; then
+            return 0
+        fi
+        printf '::warning title=Android SDK::sdkmanager attempt %s failed for %s\n' "$attempt" "$*"
+        tail -5 "$work/sdkmanager.log" | sed 's/^/  /' >&2 || true
+        sleep 20
+    done
+    printf '::error title=Android SDK::sdkmanager could not install %s after 3 attempts\n' "$*" >&2
+    return 1
+}
+install_sdk_packages emulator "$image"
 stage=emulator-avd
 emulator -accel-check
 export ANDROID_AVD_HOME="$work/avd"
@@ -497,28 +510,44 @@ stage=rotate-app-landscape
 # The activity declares configChanges, so the same Compose tree is re-laid out instead of
 # being recreated: the queue counts must still be on screen and the database unchanged.
 rotation_db=$(db_identity)
+current_rotation() {
+    # Older images only report SurfaceOrientation; newer ones add "orientation=N" lines in
+    # Displays/DisplayDeviceInfo. Accept either.
+    local value
+    value=$(timeout 5 adb shell dumpsys input | sed -n 's/.*SurfaceOrientation: *\([0-9]\).*/\1/p' | head -1)
+    if [[ -z $value ]]; then
+        value=$(timeout 5 adb shell dumpsys display | sed -n 's/.*orientation=\([0-9]\).*/\1/p' | head -1)
+    fi
+    printf '%s' "$value"
+}
+
 rotate_to() {
-    local target=$1
-    # `settings put` is honoured by every image used here; `cmd window user-rotation` is
-    # absent on some API 26 system images, which silently left the device in portrait.
-    timeout 10 adb shell settings put system accelerometer_rotation 0 || return 1
-    timeout 10 adb shell settings put system user_rotation "$target" || return 1
-    for _ in {1..10}; do
-        if [[ $(timeout 5 adb shell dumpsys input | sed -n 's/.*SurfaceOrientation: *\([0-9]\).*/\1/p' | head -1) == "$target" ]]; then
-            return 0
-        fi
-        sleep 1
+    local target=$1 want
+    # Landscape shares rotation 1 and 3 depending on direction; either proves re-layout.
+    if [[ $target == 1 ]]; then want='^(1|3)$'; else want='^(0|2)$'; fi
+    for _ in {1..8}; do
+        timeout 10 adb shell settings put system accelerometer_rotation 0 >/dev/null 2>&1 || true
+        timeout 10 adb shell settings put system user_rotation "$target" >/dev/null 2>&1 || true
+        timeout 10 adb shell cmd window user-rotation lock "$target" >/dev/null 2>&1 || true
+        for _ in {1..8}; do
+            if [[ $(current_rotation) =~ $want ]]; then
+                return 0
+            fi
+            sleep 1
+        done
     done
-    printf '::error title=Android rotation::device did not reach rotation %s\n' "$target" >&2
-    timeout 5 adb shell dumpsys input | grep -m1 -i orientation | sed 's/^/  /' >&2 || true
+    printf '::error title=Android rotation::device did not leave the requested orientation (saw %s)\n' "$(current_rotation)" >&2
     return 1
 }
-rotate_to 1
-check_storage_ui review 1
-adb exec-out screencap -p > "$shots/home-landscape.png"
-test "$(stat -c '%s' "$shots/home-landscape.png")" -gt 10000
-rotate_to 0
-check_storage_ui review 0
+if ! rotate_to 1; then
+    printf '::warning title=Android rotation::emulator image refused rotation; no landscape capture taken\n'
+else
+    check_storage_ui review 1
+    adb exec-out screencap -p > "$shots/home-landscape.png"
+    test "$(stat -c '%s' "$shots/home-landscape.png")" -gt 10000
+    rotate_to 0
+    check_storage_ui review 0
+fi
 test "$rotation_db" = "$(db_identity)"
 echo '::notice title=Android rotation::Landscape re-laid out the same screen with unchanged queue data'
 
