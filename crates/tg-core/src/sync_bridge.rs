@@ -6,7 +6,9 @@
 //! never cross the boundary as text.
 
 use crate::folders_bridge::classify_folder_error;
-use crate::{FolderOpOutcome, Queue, QueueError, Space, SyncKind, SyncOp, SyncSummary};
+use crate::{
+    FolderOpOutcome, Queue, QueueError, Space, SyncKind, SyncOp, SyncSummary, validate_sync_op,
+};
 use std::path::Path;
 
 /// One operation as the Kotlin side builds it. `op_id` must be 16 bytes and
@@ -57,13 +59,17 @@ pub fn parse_operation(operation: SyncOperation) -> Result<SyncOp, QueueError> {
         SyncOperationKind::Move { parent } => SyncKind::Move { parent },
         SyncOperationKind::Delete => SyncKind::Delete,
     };
-    Ok(SyncOp {
+    let parsed = SyncOp {
         object: operation.object,
         op_id,
         writer,
         hlc: operation.hlc,
         kind,
-    })
+    };
+    // Same rules the queue applies, so a bad boundary operation is refused before
+    // it can reach a transaction and is never half-validated in two places.
+    validate_sync_op(&parsed)?;
+    Ok(parsed)
 }
 
 fn count(value: usize) -> u32 {
