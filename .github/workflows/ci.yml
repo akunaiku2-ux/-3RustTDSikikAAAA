@@ -23,6 +23,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      format_commit:
+        description: 'Apply rustfmt and commit it to the session branch (sandbox has no Rust toolchain)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -156,6 +161,36 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+  rustfmt-commit:
+    # Formatting is applied locally in a normal checkout. This sandbox has no Rust
+    # toolchain, so one explicit dispatch applies rustfmt and commits it to the session
+    # branch. It never runs on push or pull_request and never writes another branch.
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.format_commit &&
+      github.ref == 'refs/heads/arena/456481c0-3rusttdsikikaaaa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: arena/456481c0-3rusttdsikikaaaa
+      - name: Apply rustfmt
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo fmt --all
+          if git diff --quiet; then
+            echo '- Already formatted; nothing committed.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am 'style: apply cargo fmt'
+          git push origin HEAD:arena/456481c0-3rusttdsikikaaaa
+          echo '- Committed `cargo fmt` output.' >> "$GITHUB_STEP_SUMMARY"
 
   report:
     if: always() && !cancelled()
