@@ -83,8 +83,10 @@ for mode in rate-limit-success rate-limit-failure; do
     if [[ "$mode" == rate-limit-success ]]; then
         test "$status" = 0
     else
-        test "$status" = 1
+        # A retried 429 that persists is reported as "re-run me", never as a test failure.
+        test "$status" = 75
         grep -Fq '::error title=Gradle repository status::HTTP 429' "$work/$mode.out"
+        grep -Fq '::warning title=Gradle repository::still rate-limited after the single retry; this run did not build' "$work/$mode.out"
     fi
     test "$(cat "$SLEEPS")" = 20
     test "$(wc -l < "$CALLS")" = 2

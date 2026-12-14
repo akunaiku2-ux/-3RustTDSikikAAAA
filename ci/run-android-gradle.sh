@@ -62,6 +62,8 @@ if [[ "$online" == true && "$first_status" == 1 ]] &&
         rate_limited=true
     fi
 fi
+# A repository that keeps answering 429 after a back-off is infrastructure noise, not a
+# code fault: say so once and stop, rather than failing the job with a stack trace.
 if [[ "$classpath_failure" == true || "$rate_limited" == true ]]; then
     retry_args=("$@")
     if [[ $silent_resolution_failure == true ]] ||
@@ -79,6 +81,12 @@ if [[ "$classpath_failure" == true || "$rate_limited" == true ]]; then
     fi
     if [[ "$final_status" != 74 ]]; then
         python3 ci/gradle-diagnostic.py "$log.retry"
+        if grep -Eiq 'status( code)?[[:space:]]+429([^0-9]|$)' "$log.retry" ||
+            [[ $silent_resolution_failure == true ]]; then
+            printf '::warning title=Gradle repository::still rate-limited after the single retry; this run did not build\n'
+            printf '::notice title=Gradle repository::dependency resolution is infrastructure, not a code failure; re-run this job\n'
+            exit 75
+        fi
     fi
     exit "$final_status"
 fi

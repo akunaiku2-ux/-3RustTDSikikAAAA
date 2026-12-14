@@ -245,6 +245,10 @@ check_storage_ui() {
         last_reason=$(tail -3 "$work/ui-check.err" 2>/dev/null || true)
     done
     printf 'Expected storage status (%s) not found in the application UI\n' "$expected" >&2
+    # Keep the last device dump parseable for triage; it is synthetic fixture UI only.
+    [[ -s $work/ui.xml ]] && cp "$work/ui.xml" "${artifacts:-$PWD}/last-ui-dump.xml" 2>/dev/null || true
+    printf '::notice title=UI dump::app window nodes %s\n' \
+        "$(python3 -c 'import sys,xml.etree.ElementTree as E;r=E.parse(sys.argv[1]).getroot();n=[x for x in r.iter("node") if x.get("package")==sys.argv[2]];print(len(n), "of", len(list(r.iter("node"))), "nodes; rotation", r.get("rotation"))' "$work/ui.xml" "$pkg" 2>/dev/null || echo 'unreadable')"
     # The reason names a missing label or a wrong count; it never contains screen text.
     while IFS= read -r line; do
         [[ -z $line ]] || printf '::error title=Storage screen::%s\n' "$line" >&2

@@ -70,9 +70,17 @@ curl --fail --silent --show-error --location --retry 2 --max-time 120 \
 stage=verify-gradle
 printf '%s  %s\n' "$sha256" "$archive" | sha256sum --check --status
 unzip -q "$archive" -d "$work"
+stage=warm-dependencies
+bash ci/warm-android-dependencies.sh "$work/gradle-$version/bin/gradle" "$work/warm.log"
 stage=gradle
+gradle_status=0
 bash ci/run-android-gradle.sh "$work/gradle-$version/bin/gradle" "$work/gradle.log" \
-    --console=plain --no-daemon --project-dir android "${tasks[@]}"
+    --console=plain --no-daemon --project-dir android "${tasks[@]}" || gradle_status=$?
+if (( gradle_status == 75 )); then
+    printf '::error title=Android build::Gradle dependencies stayed rate-limited (HTTP 429); re-run this workflow\n' >&2
+    exit 75
+fi
+(( gradle_status == 0 )) || exit "$gradle_status"
 
 if [[ ${TG_ANDROID_BUILD_UPGRADE_FIXTURE:-0} == 1 ]]; then
     stage=gradle-upgrade-fixture
