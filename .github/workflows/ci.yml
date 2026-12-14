@@ -78,11 +78,15 @@ jobs:
         run: |
           set -uo pipefail
           export PATH="$HOME/.cargo/bin:$PATH"
-          if cargo fmt --all --check 2>&1 | tee /tmp/fmt.log; then
+          if cargo fmt --all --check > /tmp/fmt.log 2>&1; then
             exit 0
           fi
-          { echo '## Rustfmt drift'; echo '```'; cat /tmp/fmt.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          grep -E '^Diff in ' /tmp/fmt.log | head -10 | while IFS= read -r line; do
+          # `check` prints nothing but the diff locations; show the proposed hunks so the
+          # fix can be reviewed without the raw job log.
+          cargo fmt --all --message-format short >/dev/null 2>&1 || true
+          git diff --stat
+          { echo '## Rustfmt drift'; echo '```diff'; git diff; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/fmt.log | grep -E '^Diff in ' | head -10 | while IFS= read -r line; do
             echo "::error title=Rustfmt::${line}"
           done
           exit 1
