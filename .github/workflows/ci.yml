@@ -129,11 +129,13 @@ jobs:
           export PATH="$HOME/.cargo/bin:$PATH"
           status=0
           echo '## Rust gate results' >> "$GITHUB_STEP_SUMMARY"
+          # The runner invokes this step with `bash -e`, so a failing gate must be
+          # caught by an `if` condition; otherwise the step exits before the failure
+          # log is written and the report publisher has nothing to send.
           for step in 'cargo clippy --workspace --all-targets --locked -- -D warnings' \
                       'cargo test --workspace --locked' \
                       'cargo build --workspace --locked'; do
-            eval "$step" > "$log" 2>&1
-            status=$?
+            if eval "$step" > "$log" 2>&1; then status=0; else status=$?; fi
             echo "- gate \`${step}\`: exit ${status}" >> "$GITHUB_STEP_SUMMARY"
             if (( status != 0 )); then
               # Keep the whole capture for the report publisher, not only a count.
@@ -149,8 +151,8 @@ jobs:
               head -60 rust-failure.log
               echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             # Notices are readable even where the job log host is not reachable.
-            grep -a -E '^(error|warning|test |failures:|---- |thread |assert)' rust-failure.log |
-              head -6 | while IFS= read -r line; do
+            { grep -a -E '^(error|warning|test |failures:|---- |thread |assert)' rust-failure.log ||
+                true; } | head -6 | while IFS= read -r line; do
                 clean=$(printf '%s' "$line" | tr -cd 'A-Za-z0-9 .,:;_()\\[\\]/<>=!-+*#' | cut -c1-240)
                 echo "::notice title=Rust diag::${clean}"
               done
