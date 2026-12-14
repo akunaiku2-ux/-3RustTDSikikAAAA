@@ -3,8 +3,9 @@
 Usage: android-storage-ui.py <ui.xml> <mode> <package> [rotation]
 
 Modes: ready, review, previously-active, unavailable, unsupported-schema.
-The queue rows are read from the same labels the Compose screen renders; the count shown
-beside a label is read by position so fixture IDs can never be mistaken for counts.
+Every failed expectation is printed, so CI can annotate *why* a screen did not match
+instead of only that it did not. Counts are read by position, so a synthetic fixture
+identifier can never be mistaken for a queue count.
 """
 import re
 import sys
@@ -21,10 +22,14 @@ ROWS = [
     "Perlu tinjauan",
     "Sumber perlu diperbaiki",
 ]
+FIXTURE_IDS = range(83001, 83007)
 BOUNDS = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
+# A row's count may shift slightly between portrait and landscape layouts, so the count is
+# the digit-only label nearest the row's baseline on the right, never simply the first one.
+ROW_TOLERANCE = 120
 
 
-def origin(bounds):
+def centre(bounds):
     match = BOUNDS.fullmatch(bounds)
     if not match:
         return None
@@ -32,51 +37,104 @@ def origin(bounds):
     return (left + right) // 2, (top + bottom) // 2
 
 
+class Screen:
+    def __init__(self, path, package, rotation, mode):
+        self.root = ET.parse(path).getroot()
+        self.package = package
+        self.rotation = rotation
+        self.mode = mode
+        self.problems = []
+        self.nodes = [node for node in self.root.iter("node") if node.get("package") == package]
+        labels = [node.get("text", "") for node in self.nodes]
+        labels += [node.get("content-desc", "") for node in self.nodes]
+        self.labels = labels
+
+    def fail(self, message):
+        self.problems.append(message)
+        return False
+
+    def has(self, label):
+        return any(text == label or text.startswith(label) for text in self.labels)
+
+    def count_beside(self, label):
+        """Return the digit-only label sitting to the right of a queue row label."""
+        row = next((node for node in self.nodes if node.get("text") == label), None)
+        if row is None:
+            return 0
+        row_point = centre(row.get("bounds", ""))
+        if row_point is None:
+            return 0
+        best = None
+        for node in self.nodes:
+            text = str(node.get("text", ""))
+            if node is row or not text.isdigit():
+                continue
+            point = centre(node.get("bounds", ""))
+            if point is None or point[0] <= row_point[0]:
+                continue
+            distance = abs(point[1] - row_point[1])
+            if distance <= ROW_TOLERANCE and (best is None or distance < best[0]):
+                best = (distance, int(text))
+        return 0 if best is None else best[1]
+
+    def check(self):
+        if self.rotation != "any" and self.root.get("rotation") != self.rotation:
+            return self.fail(
+                "expected rotation %s but the dump reports %s"
+                % (self.rotation, self.root.get("rotation"))
+            )
+        if self.mode == "unavailable":
+            return self.check_unavailable()
+        if self.mode == "unsupported-schema":
+            return self.check_unsupported()
+        return self.check_ready()
+
+    def check_unavailable(self):
+        ok = self.has(UNAVAILABLE) or self.fail("the unavailable title is missing")
+        if not self.has(RETRY):
+            ok = self.fail("the retry action is missing")
+        leaked = [row for row in ROWS if self.has(row)]
+        if leaked:
+            ok = self.fail("queue rows are shown while storage is unavailable: %s" % ", ".join(leaked))
+        return ok
+
+    def check_unsupported(self):
+        ok = self.has(UNSUPPORTED) or self.fail("the unsupported-schema title is missing")
+        if self.has(RETRY):
+            ok = self.fail("a retry action is shown for an unsupported schema")
+        return ok
+
+    def check_ready(self):
+        ok = self.has(READY) or self.fail("the ready subtitle is missing")
+        missing = [row for row in ROWS if not self.has(row)]
+        if missing:
+            ok = self.fail("queue rows missing: %s" % ", ".join(missing))
+        if self.mode == "review":
+            count = self.count_beside("Perlu tinjauan")
+            if count < 1:
+                ok = self.fail("the review count is %s, expected at least 1" % count)
+        if self.mode == "previously-active":
+            count = self.count_beside("Berjalan (terakhir tercatat)")
+            if count < 1:
+                ok = self.fail("the previously-active count is %s, expected at least 1" % count)
+        # Synthetic fixture identifiers must never be rendered as text.
+        leaked = sorted(
+            {str(number) for number in FIXTURE_IDS for text in self.labels if str(number) in text}
+        )
+        if leaked:
+            ok = self.fail("fixture identifiers were rendered: %s" % ", ".join(leaked))
+        return ok
+
+
 def main():
     path, mode, package = sys.argv[1:4]
     rotation = sys.argv[4] if len(sys.argv) > 4 else "any"
-    root = ET.parse(path).getroot()
-    if rotation != "any" and root.get("rotation") != rotation:
-        return False
-
-    nodes = [node for node in root.iter("node") if node.get("package") == package]
-    labels = [node.get("text", "") for node in nodes] + [
-        node.get("content-desc", "") for node in nodes
-    ]
-
-    def has(label):
-        return any(text == label or text.startswith(label) for text in labels)
-
-    def count_beside(label):
-        """A count is any digit-only label to the right of the row label."""
-        row = next((node for node in nodes if node.get("text") == label), None)
-        if row is None:
-            return 0
-        row_point = origin(row.get("bounds", ""))
-        if row_point is None:
-            return 0
-        for node in nodes:
-            text = node.get("text", "")
-            if node is row or not text.isdigit():
-                continue
-            point = origin(node.get("bounds", ""))
-            if point and point[1] == row_point[1] and point[0] > row_point[0]:
-                return int(text)
-        return 0
-
-    if mode == "unavailable":
-        return has(UNAVAILABLE) and has(RETRY) and not any(has(row) for row in ROWS)
-    if mode == "unsupported-schema":
-        return has(UNSUPPORTED) and not has(RETRY) and not any(has(row) for row in ROWS)
-    if not (has(READY) and all(has(row) for row in ROWS)):
-        return False
-    if mode == "review":
-        return count_beside("Perlu tinjauan") >= 1
-    if mode == "previously-active":
-        return count_beside("Berjalan (terakhir tercatat)") >= 1
-    # Fixture identifiers must never be rendered as text.
-    return not any(str(number) in text for text in labels for number in range(83001, 83007))
+    screen = Screen(path, package, rotation, mode)
+    matched = screen.check()
+    for problem in screen.problems:
+        print("storage UI check: %s" % problem, file=sys.stderr)
+    return 0 if matched else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(0 if main() else 1)
+    raise SystemExit(main())

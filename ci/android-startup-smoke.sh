@@ -237,12 +237,18 @@ check_storage_ui() {
         if timeout 5 adb shell rm -f /data/local/tmp/tg-startup.xml &&
             timeout 10 adb shell uiautomator dump /data/local/tmp/tg-startup.xml >/dev/null &&
             timeout 5 adb shell cat /data/local/tmp/tg-startup.xml > "$work/ui.xml" &&
-            python3 ci/android-storage-ui.py "$work/ui.xml" "$expected" "$pkg" "$rotation";
+            python3 ci/android-storage-ui.py "$work/ui.xml" "$expected" "$pkg" "$rotation" \
+                2> "$work/ui-check.err";
         then
             return 0
         fi
+        last_reason=$(tail -3 "$work/ui-check.err" 2>/dev/null || true)
     done
     printf 'Expected storage status (%s) not found in the application UI\n' "$expected" >&2
+    # The reason names a missing label or a wrong count; it never contains screen text.
+    while IFS= read -r line; do
+        [[ -z $line ]] || printf '::error title=Storage screen::%s\n' "$line" >&2
+    done <<< "${last_reason:-}"
     return 1
 }
 
