@@ -340,8 +340,19 @@ echo '::notice title=Android startup smoke::Relaunch reached ready and reused pr
 # unusable to SQLite without changing permissions or touching any device data.
 stage=blocked-database
 adb shell am force-stop "$pkg"
-adb shell run-as "$pkg" mkdir -p no_backup/core/backup && mv no_backup/core/offline.db no_backup/core/backup/offline.db
-adb shell run-as "$pkg" mkdir no_backup/core/offline.db
+adb shell run-as "$pkg" mkdir -p no_backup/core/backup || {
+    printf '::error title=Blocked SQLite fixture::could not create the backup directory inside the app sandbox\n' >&2
+    exit 1
+}
+# Every one of these commands must run on the device, through run-as.
+adb shell run-as "$pkg" mv no_backup/core/offline.db no_backup/core/backup/offline.db || {
+    printf '::error title=Blocked SQLite fixture::could not move offline.db aside inside the app sandbox\n' >&2
+    exit 1
+}
+adb shell run-as "$pkg" mkdir no_backup/core/offline.db || {
+    printf '::error title=Blocked SQLite fixture::could not create a directory at the database path\n' >&2
+    exit 1
+}
 open_and_check unavailable
 adb shell run-as "$pkg" test -d no_backup/core/offline.db
 echo '::notice title=Android startup smoke::Blocked SQLite path reached unavailable without a crash'
