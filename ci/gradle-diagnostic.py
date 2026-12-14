@@ -20,20 +20,15 @@ section_lines = [line.strip() for line in section.splitlines() if line.strip()]
 picked = section_lines[:5]
 if len(section_lines) > 5:
     picked += ["..."] + section_lines[-3:]
+reported = set()
 for raw in picked:
     if raw == "...":
         print("::notice title=Gradle summary::cause chain continues")
         continue
     line = sanitize(raw)
-    if line is None:
+    if line is None or line in reported:
         continue
-    print(f"::error title=Gradle summary::{line[:240]}")
-    line = re.sub(r"\x1b\[[0-9;]*m", "", line)
-    line = re.sub(r"(?:https?://|/)[^\s\])'\"]+", "[location]", line)
-    line = re.sub(r"[A-Za-z0-9_+=-]{24,}", "[redacted]", line)
-    if re.search(r"token|password|secret|credential|authorization", line, re.I):
-        continue
-    line = re.sub(r"[^-a-zA-Z0-9 _.,:;()\[\]'=+<>]", "?", line)
+    reported.add(line)
     print(f"::error title=Gradle summary::{line[:240]}")
 
 # Surface transport classifications without the repository URL or raw exception.
@@ -46,6 +41,7 @@ known_repositories = {
     "repo1.maven.org": "Maven Central",
     "dl.google.com": "Google Maven",
     "maven.google.com": "Google Maven",
+    "maven-central.storage-download.googleapis.com": "Maven Central mirror",
     "plugins.gradle.org": "Gradle Plugin Portal",
 }
 failures = set()
@@ -58,6 +54,19 @@ for line in section.splitlines():
             failures.add((known_repositories[host.lower()], status[1]))
 for repository, code in sorted(failures):
     print(f"::error title=Gradle repository origin::{repository} HTTP {code}")
+# The transport line is the only place that says which repository answered badly (or that
+# a repository did not answer at all); emit it sanitized, without the URL.
+transport = 0
+for raw in section.splitlines():
+    if transport >= 4:
+        break
+    if not re.search(r"Received status|status code|Could not (GET|HEAD)", raw, re.I):
+        continue
+    line = sanitize(raw.strip())
+    if line is None:
+        continue
+    print(f"::error title=Gradle transport::{line[:240]}")
+    transport += 1
 for marker, detail in (
     (r"read timed out|connect timed out|connection timed out", "repository timeout"),
     (r"unknownhostexception|unknown host|temporary failure in name resolution", "repository DNS failure"),
