@@ -1,0 +1,80 @@
+// Route Gradle downloads through Google's mirror of Maven Central.
+//
+// Maven Central rate-limits the IP addresses shared by hosted CI runners (HTTP 429, then
+// 403), and Gradle answers the Compose plugin's POM requests from it. Retries make the
+// limit worse, so the fix is to download less from Maven Central:
+//
+//   * every Maven Central repository URL is rewritten in place to Google's mirror, which
+//     serves the same coordinates without the throttling;
+//   * Maven Central is kept last in the list, so only artifacts the mirror has not copied
+//     yet still come from it;
+//   * the Gradle Plugin Portal redirects to Maven Central for everything it does not host,
+//     so the mirror and Maven Central go in front of it.
+//
+// This mirrors the approach documented for Gradle on GitHub Actions. It is an init script,
+// so it applies to the settings, build scripts and projects of every build on the runner
+// without changing the project's own repository declarations. Nothing here weakens
+// dependency verification: the same coordinates and the same artifacts are downloaded.
+
+def central = ~/^https:\/\/(repo\.maven\.apache\.org|repo1\.maven\.org)\/maven2\/?/
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def fallback = 'mavenCentralBehindMirror'
+
+def addFallback = { RepositoryHandler repositories ->
+    repositories.maven { repository ->
+        name = fallback
+        url = 'https://repo.maven.apache.org/maven2/'
+        // Gradle 9.3+ disables a repository that keeps refusing; this lets a version range
+        // still resolve from the mirror instead of failing the whole build.
+        if (repository.hasProperty('allowInsecureContinueWhenDisabled')) {
+            repository.allowInsecureContinueWhenDisabled.set(true)
+        }
+    }
+}
+
+def toMirror = { RepositoryHandler repositories ->
+    def hasFallback = false
+    // all, not configureEach: a configureEach action may not add or move a repository.
+    repositories.all { repository ->
+        if (repository.name == fallback) {
+            return
+        }
+        if (repository instanceof MavenArtifactRepository) {
+            def url = repository.url.toString()
+            if (url =~ central) {
+                repository.url = url.replaceFirst(central, mirror)
+                if (!hasFallback) {
+                    hasFallback = true
+                    addFallback(repositories)
+                    return
+                }
+            }
+        }
+        def last = repositories.findByName(fallback)
+        if (hasFallback && last != null && !repositories.last().is(last)) {
+            repositories.remove(last)
+            repositories.add(last)
+        }
+    }
+}
+
+beforeSettings { settings ->
+    toMirror(settings.buildscript.repositories)
+    toMirror(settings.pluginManagement.repositories)
+    toMirror(settings.dependencyResolutionManagement.repositories)
+}
+
+settingsEvaluated { settings ->
+    if (settings.pluginManagement.repositories.isEmpty()) {
+        settings.pluginManagement.repositories { repositories ->
+            maven { url = mirror }
+            addFallback(repositories)
+            gradlePluginPortal()
+        }
+    }
+}
+
+allprojects { project ->
+    toMirror(project.buildscript.repositories)
+    toMirror(project.repositories)
+}

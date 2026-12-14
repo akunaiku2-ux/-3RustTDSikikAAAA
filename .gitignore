@@ -1,5 +1,6 @@
 /target/
 /android/.gradle/
+/.gradle-user-home/
 /android/.kotlin/
 /android/local.properties
 **/build/

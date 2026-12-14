@@ -32,6 +32,9 @@ export "AR_${target_key}=$ndk/llvm-ar"
 export TG_ANDROID_TEST_ABI="$abi"
 export JAVA_HOME="$JAVA_HOME_17_X64"
 export PATH="$JAVA_HOME/bin:$PATH"
+# Keep the Gradle home inside the job so the mirror init script and the dependency cache
+# always belong to this run.
+export GRADLE_USER_HOME="${GRADLE_USER_HOME:-$PWD/.gradle-user-home}"
 
 test -x "$linker"
 test -x "$JAVA_HOME/bin/java"

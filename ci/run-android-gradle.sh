@@ -8,6 +8,13 @@ gradle=${1:?Path to the Gradle executable required}
 log=${2:?Log path required}
 shift 2
 
+# Maven Central throttles hosted runners; route downloads through Google's documented
+# mirror. An init script applies to every build on this machine and changes no project file.
+init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+mirror_init=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/gradle/maven-central-mirror.gradle
+mkdir -p "$init_dir"
+cp "$mirror_init" "$init_dir/maven-central-mirror.gradle"
+
 online=true
 for arg in "$@"; do
     if [[ "$arg" == --offline ]]; then
