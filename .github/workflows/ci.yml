@@ -125,7 +125,7 @@ jobs:
             # One annotation carries the actionable tail so a failure stays reviewable
             # even when the raw job log host is unreachable.
             diag=$(grep -E '(^error(\[[A-Z0-9]+\])?:|^warning: .*unused|^test .* FAILED|^---- .* stdout ----|panicked|^  left|^ right|assertion)' "$log" \
-              | head -60 | tr '\n~' ' ;' | cut -c1-6000 | tr -d ':')
+              | head -40 | tr '\n' ' ' | tr -cd 'A-Za-z0-9 .,()\\[\\]_-' | cut -c1-1200)
             echo "::error title=Rust gate failed::${diag}"
             exit "$status"
           fi
