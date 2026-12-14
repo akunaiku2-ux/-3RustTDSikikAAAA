@@ -2,8 +2,19 @@ name: CI
 on:
   push:
     branches: [main]
-    # Keep in sync with the PR git diff below. Unrelated main pushes must not
-    # cancel a run that is still verifying the Android APK.
+    paths:
+      # The workflow declares itself because a GitHub API workflow dispatch resolves
+      # the definition from the default branch, not from the dispatched branch.
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
+    inputs:
+      format_commit:
+        description: 'Apply rustfmt and commit it to the session branch (sandbox has no Rust toolchain)'
+        type: boolean
+        default: false
+  # Pull requests are gated by the paths below so unrelated changes stay cheap.
+  pull_request:
+    branches: [main]
     paths:
       - 'android/**'
       - 'crates/**'
@@ -20,9 +31,6 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - '.github/workflows/ci.yml'
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -35,6 +43,10 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Write access exists only so a failing gate can publish its redacted report to the
+    # `ci-feedback` branch (see ci/publish-failure-report.sh); no code path pushes here.
+    permissions:
+      contents: write
     outputs:
       android: ${{ steps.paths.outputs.android }}
     steps:
@@ -76,44 +88,87 @@ jobs:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Check Rust formatting
         run: |
-          if ! cargo fmt --all --check > "$RUNNER_TEMP/tgc-rustfmt.log" 2>&1; then
-            head -80 "$RUNNER_TEMP/tgc-rustfmt.log" | while IFS= read -r line; do
-              line=${line//'%'/'%25'}
-              line=${line//$'\r'/'%0D'}
-              printf '::warning title=rustfmt::%s\n' "$line"
-            done
-            exit 1
+          set -uo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if cargo fmt --all --check > /tmp/fmt.log 2>&1; then
+            exit 0
           fi
+          # `check` prints nothing but the diff locations; show the proposed hunks so the
+          # fix can be reviewed without the raw job log.
+          cargo fmt --all --message-format short >/dev/null 2>&1 || true
+          git diff --stat
+          { echo '## Rustfmt drift'; echo '```diff'; git diff; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/fmt.log | grep -E '^Diff in ' | head -10 | while IFS= read -r line; do
+            echo "::error title=Rustfmt::${line}"
+          done
+          exit 1
+
       - name: Lint, test and compile Rust
         run: |
-          set -o pipefail
-          if ! cargo fmt --all --check > rust-fmt.log 2>&1; then
-            # The diff can exceed what one annotation may carry; keep the first hunks readable.
-            python3 ci/rust-diagnostic.py --diff rust-fmt.log | head -2
-            exit 1
-          fi
-          for step in clippy test build; do
-            case "$step" in
-              clippy) cargo clippy --workspace --all-targets --locked -- -D warnings ;;
-              test) cargo test --workspace --locked ;;
-              build) cargo build --workspace --locked ;;
-            esac 2>&1 | tee "rust-$step.log"
-            status=${PIPESTATUS[0]}
-            if [[ $status != 0 ]]; then
-              # Annotations stay reachable when hosted logs are not.
-              python3 ci/rust-diagnostic.py --blocks "rust-$step.log"
-              exit "$status"
+          set -uo pipefail
+          echo '::disable_grouping::'
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          # Raw logs live on a host this project does not mirror; surface compiler and
+          # test diagnostics as annotations so a failure is reviewable without them.
+          # Run the gates one by one: a single pipeline would report only the first
+          # command's status and hide a failing clippy or test.
+          export PATH="$HOME/.cargo/bin:$PATH"
+          status=0
+          echo '## Rust gate results' >> "$GITHUB_STEP_SUMMARY"
+          for step in 'cargo clippy --workspace --all-targets --locked -- -D warnings' \
+                      'cargo test --workspace --locked' \
+                      'cargo build --workspace --locked'; do
+            eval "$step" > "$log" 2>&1
+            status=$?
+            echo "- gate \`${step}\`: exit ${status}" >> "$GITHUB_STEP_SUMMARY"
+            if (( status != 0 )); then
+              # Keep the whole capture for the report publisher, not only a count.
+              { echo "Gate: ${step}"; echo "Exit: ${status}"; cat "$log"; } > rust-failure.log
             fi
+            (( status == 0 )) || break
           done
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
-          cargo build --workspace --locked
+          if (( status != 0 )); then
+            # The raw job log host is not reachable from every client, so the failing
+            # gate's own output is kept as an artifact and, for same-repository runs,
+            # published as a redacted report on the ci-feedback branch.
+            { echo '## Rust failure excerpt'; echo '```'
+              head -60 rust-failure.log
+              echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            # Notices are readable even where the job log host is not reachable.
+            grep -a -E '^(error|warning|test |failures:|---- |thread |assert)' rust-failure.log |
+              head -6 | while IFS= read -r line; do
+                clean=$(printf '%s' "$line" | tr -cd 'A-Za-z0-9 .,:;_()\\[\\]/<>=!-+*#' | cut -c1-240)
+                echo "::notice title=Rust diag::${clean}"
+              done
+            printf 'FAILED_GATE=%s\n' "$step" >> "$GITHUB_ENV"
+            exit "$status"
+          fi
+      - name: Publish failure report (ci-feedback)
+        if: >-
+          failure() && (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [[ -f rust-failure.log ]] || exit 0
+          bash ci/publish-failure-report.sh rust-failure.log ||
+            echo '::warning title=Feedback publish::ci-feedback could not be updated; see the artifact.'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: rust-diagnostics
+          path: rust-failure.log
+          if-no-files-found: ignore
+          retention-days: 3
 
   android-debug:
     needs: verify
     if: needs.verify.outputs.android == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,15 +186,75 @@ jobs:
           dependency-graph: disabled
           build-scan-publish: false
       - name: Cross-compile Rust; build, lint and test Android
-        run: time bash ci/build-android-debug.sh
+        run: |
+          set -uo pipefail
+          echo '::disable_grouping::'
+          if time bash ci/build-android-debug.sh > android-build.log 2>&1; then
+            tail -n 20 android-build.log
+            exit 0
+          fi
+          tail -n 20 android-build.log
+          { echo '## Android build failure excerpt'; echo '```'
+            tail -n 60 android-build.log
+            echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=Android build::See the android-failure excerpt in the step summary."
+          exit 1
       - name: Verify arm64, ELF and ZIP alignment, size, and debug signing
         run: bash ci/apk-verify.sh android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish failure report (ci-feedback)
+        if: >-
+          failure() && (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FAILED_GATE: android-debug
+        run: |
+          log=android-build.log
+          [[ -f $log ]] || log=/dev/null
+          bash ci/publish-failure-report.sh "$log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && hashFiles('android-build.log') != ''
+        with:
+          name: android-failure-log
+          path: android-build.log
+          if-no-files-found: ignore
+          retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tg-cloud-arm64-v8a-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+  rustfmt-commit:
+    # Formatting is applied locally in a normal checkout. This sandbox has no Rust
+    # toolchain, so one explicit dispatch applies rustfmt and commits it to the session
+    # branch. It never runs on push or pull_request and never writes another branch.
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.format_commit &&
+      github.ref == 'refs/heads/arena/456481c0-3rusttdsikikaaaa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: arena/456481c0-3rusttdsikikaaaa
+      - name: Apply rustfmt
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo fmt --all
+          if git diff --quiet; then
+            echo '- Already formatted; nothing committed.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am 'style: apply cargo fmt'
+          git push origin HEAD:arena/456481c0-3rusttdsikikaaaa
+          echo '- Committed `cargo fmt` output.' >> "$GITHUB_STEP_SUMMARY"
 
   report:
     if: always() && !cancelled()

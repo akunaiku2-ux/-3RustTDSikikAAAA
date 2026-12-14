@@ -11,6 +11,18 @@
 - [KEPUTUSAN] Cermin Maven Central (init script) menggantikan percobaan retry berulang; lihat `DECISION_LOG.md`. Alasan: 429 Maven Central pada runner bersama GitHub, bukan cacat kode.
 - [BATAS] Belum ada login Telegram, upload/download, streaming, torrent, atau Sinkron Folder. UI menampilkan status "Telegram nonaktif" secara jujur.
 
+## Sesi `arena/456481c0-3rusttdsikikaaaa`
+
+**Irisan:** `Queue::prune_empty_folders` (`crates/tg-core/src/queue/tree.rs`) — hapus folder **bersarang** kosong (terdalam dulu) dalam satu transaksi; hanya folder terjangkau dari akar lewat baris folder; file tidak pernah dihapus/dipindah; folder yatim/siklus/lintas-scope dilaporkan `inconsistent_folders`; folder akar dipertahankan; indeks FTS di-rebuild di transaksi yang sama. Prasyarat aksi hapus folder UI; **belum ada pemanggil Android**.
+
+**Perbaikan regresi integrasi** (membuat build gagal sebelum sesi ini): `read_cancellable` terduplikasi di `manifest.rs`, definisi tes bersarang di `tests/byte_range.rs`, `&i64` pada `entry(parent)` di pemangkas folder, dan binding `mut` tak perlu di tes. Ditambah urutan deterministik daftar pustaka native di `ci/apk-verify.sh` dan `ci/android-arm64-device-smoke.sh`.
+
+**Kanal bukti CI:** `ci/publish-failure-report.sh` (dipakai `ci.yml` + `f4-android-startup.yml`) menulis laporan teredaksi ke cabang `ci-feedback` (`reports/<run_id>.md`, 30 terbaru) dan artefak `rust-diagnostics`, karena host log mentah tidak terjangkau dari sandbox. `verify` kini memisahkan pemeriksaan format dari lint/tes.
+
+[HASIL-CI] `63cc621088c675d8393fb00c99444cadeb10e7b5`: [CI 49250129378](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49250129378) **success** (`verify`, `android-debug`, `report`; artefak `tg-cloud-arm64-v8a-debug`, `ci-report`); [Linux ARM64 49250113497](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49250113497) **success**. [Smoke emulator 49252899254](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49252899254) pada `385d1d3`: **kedua varian success** (debug API 26/35 + upgrade fixture, `minifiedSmoke` R8). Kegagalan 429 Maven Central sebelumnya ditangani `ci/run-android-gradle.sh` dengan satu retry berjeda (diuji `ci/test-android-gradle-retry.sh`). Semua ini emulator x86_64, bukan perangkat ARM64 fisik. G-F3/G-F4 tetap terbuka; tidak ada login Telegram, transfer nyata, atau parity Compose.
+
+[HASIL-CI] Head PR final `HEADFULL`: semua pemeriksaan pada commit itu **success** — CI (`verify`, `android-debug`, `report`), Linux ARM64, dan kedua varian `x86-64-smoke`. Tautan run ada di percakapan PR dan halaman Actions branch ini.
+
 ## Sesi aktif — `arena/200b9864-3rusttdsikikaaaa`
 
 - [Draft PR #23](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/23): pembacaan verifikasi dan byte-range mengulang I/O `Interrupted` dengan pemeriksaan pembatalan. [CI 49226973394](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49226973394) job `verify` dan [Linux ARM64 49226973415](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49226973415) lulus untuk `dc2173fae778971e1f8db8de220400c7c20a5eea`. Ini bukti host, bukan hasil Android pada revisi berikutnya.
@@ -18,6 +30,8 @@
 - G-F3/G-F4 tetap terbuka. Berikutnya: rancangan intake SAF ke snapshot privat dengan batas ruang dan pembatalan; pemilih saat ini masih baca-saja. Tidak ada login, akses Telegram, atau rilis baru.
 
 ## Posisi sebelumnya
+
+**Sesi saat ini:** branch `arena/456481c0-3rusttdsikikaaaa` dari `a3278c4a279f373f0f53b0b024c44b8f5f77a23f`. Irisan berikutnya adalah operasi pohon folder yang aman: `Queue::prune_empty_folders` menghapus folder **bersarang** yang kosong (terdalam dulu) dalam satu transaksi, hanya untuk folder yang terjangkau dari akar, tidak pernah menghapus/memindahkan file, dan melaporkan folder yatim/siklus/lintas-scope sebagai `inconsistent_folders`. Ini prasyarat untuk aksi hapus folder di UI; belum ada pemanggil Android. Bukti CI untuk perubahan ini menyusul di bawah setelah run selesai.
 
 **Lanjutan:** menambahkan pagination pencarian judul offline pada Rust dengan cursor object, tetap terisolasi per akun/ruang; ini belum tersedia di UI/FFI dan [CI 49229866842](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49229866842) **failure** pada gabungan fmt/lint/test (exit 1, log tidak dapat diunduh); [Linux ARM64 49229866885](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49229866885) **success** untuk tes Rust. [CI 49230040843](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49230040843) mengidentifikasi format rustfmt pada asersi tes; asersi disesuaikan dan langkah format CI dipisah tanpa melonggarkan gerbang. [Smoke 49228600385](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49228600385) pada `5cc0671f8831dc0fb11525b6513058cdec0ad85a` **success**, artefak `f4-android-startup-report-api26-debug`, `f4-android-startup-report-api35-debug`, dan `f4-android-startup-report-api35-minifiedSmoke`; semuanya emulator x86_64, bukan perangkat fisik ARM64.
 

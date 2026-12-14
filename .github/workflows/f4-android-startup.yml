@@ -57,6 +57,8 @@ jobs:
             minified: '1'
             upgrade_fixture: '0'
             apk: android/app/build/outputs/apk/minifiedSmoke/app-minifiedSmoke.apk
+    permissions:
+      contents: write
     env:
       SMOKE_VARIANT: ${{ matrix.variant }}
       SMOKE_APK: ${{ matrix.apk }}
@@ -82,7 +84,29 @@ jobs:
           TG_ANDROID_TEST_ABI: x86_64
           TG_ANDROID_MINIFIED_SMOKE: ${{ matrix.minified }}
           TG_ANDROID_BUILD_UPGRADE_FIXTURE: ${{ matrix.upgrade_fixture }}
-        run: bash ci/build-android-debug.sh
+        run: |
+          set -uo pipefail
+          echo '::disable_grouping::'
+          if bash ci/build-android-debug.sh > emulator-build.log 2>&1; then
+            tail -n 20 emulator-build.log
+            exit 0
+          fi
+          tail -n 20 emulator-build.log
+          { echo '## Emulator build failure excerpt'; echo '```'
+            tail -n 80 emulator-build.log
+            echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=Android emulator build::See the excerpt in the step summary."
+          exit 1
+      - name: Publish failure report (ci-feedback)
+        if: >-
+          failure() && (github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FAILED_GATE: f4-emulator-build
+        run: |
+          [[ -f emulator-build.log ]] || exit 0
+          bash ci/publish-failure-report.sh emulator-build.log
       - name: API 26 install and process reopen
         id: api26
         if: matrix.variant == 'debug'

@@ -61,7 +61,7 @@ verify() {
         test "$(tail -n 1 "$CALLS")" = "$(head -n 1 "$CALLS")"
     elif [[ "$expected_calls" == 2 ]]; then
         test "$(tail -n 1 "$CALLS")" = "--refresh-dependencies $(head -n 1 "$CALLS")"
-        grep -q '::warning title=Gradle dependency resolution::' "$work/$mode.out"
+        grep -q '::warning title=Gradle repository status::' "$work/$mode.out"
     else
         ! grep -q -- '--refresh-dependencies' "$CALLS"
     fi
@@ -94,11 +94,33 @@ for mode in rate-limit-success rate-limit-failure server-503; do
         grep -Fq '::error title=Gradle repository status::HTTP 429' "$work/$mode.out"
         grep -Fq '::warning title=Gradle repository::still rate-limited after the single retry; this run did not build' "$work/$mode.out"
     fi
-    test "$(cat "$SLEEPS")" = 20
+    test "$(cat "$SLEEPS")" = 30
     test "$(wc -l < "$CALLS")" = 2
     test "$(head -n 1 "$CALLS")" = "$(tail -n 1 "$CALLS")"
     ! grep -q -- '--refresh-dependencies' "$CALLS"
 done
+# A 429 on a non-classpath dependency retries once after a bounded pause.
+cat > "$work/gradle-repo" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$CALLS"
+[[ $(wc -l < "$CALLS") -ge 2 ]] && exit 0
+printf "* What went wrong:\n> Could not GET 'https://repo.example/androidx/core/1.0/core-1.0.pom'.\n"
+printf '   > Received status code 429 from server: Too Many Requests\n'
+exit 1
+SH
+chmod +x "$work/gradle-repo"
+: > "$CALLS"
+: > "$SLEEPS"
+status=0
+PATH="$work:$PATH" bash ci/run-android-gradle.sh "$work/gradle-repo" "$work/repo429.log" \
+    --project-dir android :app:assembleDebug > "$work/repo429.out" || status=$?
+test "$status" = 0
+test "$(wc -l < "$CALLS")" = 2
+test "$(cat "$SLEEPS")" = 30
+grep -q '::warning title=Gradle repository status::' "$work/repo429.out"
+! grep -q -- '--refresh-dependencies' "$CALLS"
+
 status=0
 : > "$CALLS"
 MODE=retry-success bash ci/run-android-gradle.sh "$work/gradle" "$work/offline.log" \

@@ -71,17 +71,31 @@ if [[ "$online" == true && "$first_status" == 1 ]] &&
         rate_limited=true
     fi
 fi
-# A repository that keeps answering 429 after a back-off is infrastructure noise, not a
-# code fault: say so once and stop, rather than failing the job with a stack trace.
-if [[ "$classpath_failure" == true || "$rate_limited" == true ]]; then
+# One bounded retry for a repository failure. Two classes count:
+#   * a buildscript-classpath artifact that did not resolve (rate-limited Kotlin plugins),
+#   * any artifact download that received HTTP 429 or 5xx.
+# Both are infrastructure noise, not a code fault; retry once after a short backoff with the
+# same arguments. Compilation, lint and test failures are never retried. If the retry meets
+# the same repository failure the run stops with exit 75 and says plainly that it must be
+# re-run, rather than looking like a test failure.
+repo_failure=false
+if [[ $rate_limited == true ]]; then
+    repo_failure=true
+elif [[ $classpath_failure == true ]]; then
+    repo_failure=true
+fi
+if [[ "$repo_failure" == true ]]; then
     retry_args=("$@")
-    if [[ $silent_resolution_failure == true ]] ||
-        grep -Eiq 'status( code)?[[:space:]]+(429|5[0-9]{2})([^0-9]|$)' "$log"; then
-        echo '::warning title=Gradle dependency resolution::Dependency resolution was rate-limited; waiting 20 seconds before one retry without refreshing metadata'
-        sleep 20
-    else
-        echo '::warning title=Gradle dependency resolution::A buildscript classpath artifact did not resolve; retrying once with refreshed metadata'
+    if [[ $silent_resolution_failure == true ]]; then
+        echo '::warning title=Gradle repository status::A repository did not resolve a buildscript artifact; waiting 30 seconds before one retry'
+        sleep 30
+    elif [[ $classpath_failure == true ]] &&
+        ! grep -Eiq 'status( code)?[[:space:]]+(429|5[0-9]{2})([^0-9]|$)' "$log"; then
+        echo '::warning title=Gradle repository status::A buildscript classpath artifact did not resolve; retrying once with refreshed metadata'
         retry_args=(--refresh-dependencies "$@")
+    else
+        echo '::warning title=Gradle repository status::A repository answered HTTP 429 or 5xx; waiting 30 seconds before one retry'
+        sleep 30
     fi
     if run_gradle "$log.retry" "${retry_args[@]}"; then
         exit 0
