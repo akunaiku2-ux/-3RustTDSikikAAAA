@@ -30,6 +30,7 @@ on:
       - 'ci/sanitize-failure-log.sh'
       - 'ci/test-sanitize-failure-log.sh'
       - 'ci/test-failure-report-redaction.sh'
+      - 'ci/test-android-strings.py'
       - 'ci/publish-failure-report.sh'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -74,7 +75,7 @@ jobs:
               ci/gradle-diagnostic.py ci/run-android-gradle.sh ci/stage-android-bridge.sh \
               ci/test-android-arm64-device-smoke.sh ci/test-android-gradle-retry.sh \
               ci/publish-failure-report.sh ci/sanitize-failure-log.sh ci/test-sanitize-failure-log.sh \
-              ci/test-failure-report-redaction.sh \
+              ci/test-failure-report-redaction.sh ci/test-android-strings.py \
               Cargo.toml Cargo.lock rust-toolchain.toml .github/workflows/ci.yml || status=$?
             case "$status" in
               0) android=false ;;
@@ -91,6 +92,8 @@ jobs:
         run: bash ci/test-sanitize-failure-log.sh
       - name: Test that a published report carries no credentials or query strings
         run: bash ci/test-failure-report-redaction.sh
+      - name: Check Android string parity before lint runs
+        run: python3 ci/test-android-strings.py
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: host-linux-x64

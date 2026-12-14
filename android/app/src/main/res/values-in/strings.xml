@@ -21,4 +21,9 @@
         <item quantity="other">File dapat dibaca: %1$d bita. Tidak disimpan atau diunggah.</item>
     </plurals>
     <string name="storage_retry">Coba buka penyimpanan lagi</string>
+    <string name="prune_none">Tidak ada folder bersarang kosong untuk dibersihkan.</string>
+    <string name="prune_invalid_scope">Pembersihan folder dilewati: belum ada akun dipilih.</string>
+    <plurals name="prune_removed">
+        <item quantity="other">%1$d folder kosong dihapus. Tidak ada file yang dihapus.</item>
+    </plurals>
 </resources>
