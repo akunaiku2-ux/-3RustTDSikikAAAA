@@ -332,3 +332,63 @@ fn an_empty_batch_is_a_no_op() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(queue.apply_sync_ops(FIRST, &[])?, SyncSummary::default());
     Ok(())
 }
+
+#[test]
+fn bridge_operations_are_validated_by_length_and_kind_before_storage()
+-> Result<(), Box<dyn std::error::Error>> {
+    use tg_core::{SyncOperation, SyncOperationKind, parse_operation};
+    let good = SyncOperation {
+        object: 3,
+        op_id: vec![1; 16],
+        writer: vec![2; 32],
+        hlc: 9,
+        kind: SyncOperationKind::Put {
+            title: "A".to_string(),
+            is_folder: true,
+        },
+    };
+    let parsed = parse_operation(good.clone())?;
+    assert_eq!(parsed.object, 3);
+    assert_eq!(parsed.op_id, [1; 16]);
+    assert_eq!(parsed.writer, [2; 32]);
+    assert_eq!(parsed.hlc, 9);
+    assert_eq!(
+        parsed.kind,
+        SyncKind::Put {
+            title: "A".to_string(),
+            is_folder: true
+        }
+    );
+    // Wrong lengths are refused, never truncated or padded.
+    let mut short_id = good.clone();
+    short_id.op_id = vec![1; 15];
+    assert!(matches!(
+        parse_operation(short_id),
+        Err(QueueError::InvalidInput)
+    ));
+    let mut long_writer = good.clone();
+    long_writer.writer = vec![2; 33];
+    assert!(matches!(
+        parse_operation(long_writer),
+        Err(QueueError::InvalidInput)
+    ));
+    assert!(matches!(
+        parse_operation(SyncOperation {
+            kind: SyncOperationKind::Rename {
+                title: String::new()
+            },
+            ..good.clone()
+        }),
+        Err(QueueError::InvalidInput)
+    ));
+    assert!(matches!(
+        parse_operation(SyncOperation {
+            kind: SyncOperationKind::Move {
+                parent: Some(3)
+            },
+            ..good
+        }),
+        Err(QueueError::InvalidInput)
+    ));
+    Ok(())
+}
