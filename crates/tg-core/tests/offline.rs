@@ -458,3 +458,43 @@ fn migrating_v8_keeps_active_snapshot_claim_conservative() -> Result<(), Box<dyn
     assert_eq!(required(queue.get(FIRST, 1)?)?.state, JobState::NeedsReview);
     Ok(())
 }
+
+#[test]
+fn counts_summarize_states_and_plan_bytes_without_exposing_scope()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("queue.db");
+    let queue = Queue::open(&path)?;
+    let db = rusqlite::Connection::open(&path)?;
+    // A completed plan of two parts, encoded as the private v1 record list.
+    let mut plan = vec![1_u8];
+    plan.extend_from_slice(&300_u64.to_be_bytes());
+    plan.extend_from_slice(&[0_u8; 32]);
+    plan.extend_from_slice(&200_u64.to_be_bytes());
+    plan.extend_from_slice(&[0_u8; 32]);
+    db.execute(
+        "INSERT INTO jobs (account, space, object, state, upload_plan, plan_bytes)
+         VALUES (91, 92, 93, 2, zeroblob(32), ?1)",
+        [&plan],
+    )?;
+    db.execute(
+        "INSERT INTO jobs (account, space, object) VALUES (94, 95, 96)",
+        [],
+    )?;
+    db.execute(
+        "INSERT INTO jobs (account, space, object, state) VALUES (97, 98, 99, 3)",
+        [],
+    )?;
+    let counts = queue.counts()?;
+    assert_eq!(counts.ready, 1);
+    assert_eq!(counts.done, 1);
+    assert_eq!(counts.needs_review, 1);
+    assert_eq!(counts.running, 0);
+    assert_eq!(counts.source_blocked, 0);
+    assert_eq!(counts.done_bytes, 500);
+    // Removing the completed plan removes its bytes from the total, not from the count.
+    db.execute("UPDATE jobs SET plan_bytes = NULL WHERE object = 93", [])?;
+    assert_eq!(queue.counts()?.done_bytes, 0);
+    assert_eq!(queue.counts()?.done, 1);
+    Ok(())
+}

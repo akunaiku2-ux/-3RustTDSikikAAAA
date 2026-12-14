@@ -1,5 +1,19 @@
-# Parity layar
+# PARITY — status per layar (jujur)
 
-Belum diverifikasi: masuk/akun, daftar ruang, drawer, folder/detail, seleksi/cari, unggah/share, transfer, pengaturan/cache, pemutar, channel/bot/indeks, backup, Sinkron Folder, vault, torrent/link. Bootstrap bukan acuan parity.
+Tidak ada klaim "100%". Tangkapan layar dibandingkan aplikasi Telegram asli di perangkat
+pengguna adalah satu-satunya sumber keputusan parity; tangkapan CI di bawah hanya bukti
+bahwa layar kita sendiri tampil.
 
-Bandingkan struktur dan gerak dengan `TOKENS.md`/`MOTION.md`, ukur Day/Night dan skala font; uji TalkBack/landscape. Unggah hasil screenshot **aplikasi ini saja** dengan data sintetis setelah layar Compose tersedia. Review teks pengguna maksimal tiga putaran per layar; laporkan deviasi yang tersisa dan jangan klaim persentase fidelity.
+| Layar | Status | Catatan |
+|---|---|---|
+| Daftar utama (ruang + antrean) | Sebagian | Baris bergaya daftar obrolan, avatar inisial, bilah atas 56 dp, tab filter, FAB. Tanpa ruang nyata karena Telegram nonaktif; isi baris memakai angka antrean nyata. |
+| Drawer | Sebagian | Header akun "Belum masuk" (jujur), menu fase berikutnya dinonaktifkan, disclaimer tidak resmi. |
+| Filter tab | Sebagian | Chip di bawah bilah atas; perilaku seleksi belum dibandingkan dengan versi Telegram pengguna. |
+| Unggah / sheet lampiran | Belum | FAB menampilkan toast "belum tersedia" — tidak ada tombol palsu yang berpura-pura bekerja. |
+| Transfer | Belum | Angka antrean nyata ada di daftar utama; layar transfer belum ada. |
+| Pengaturan | Belum | Baris drawer ada tetapi menutup drawer saja. |
+| Pemutar / penampil media | Belum | Media3 belum ditambahkan. |
+| Dark mode | Sebagian | Diturunkan dari token Night terukur; kontras akhir belum diverifikasi pengguna. |
+
+Status tangkapan: `tg-cloud-ui-screens-*` (artefak CI) = home, drawer, night, landscape pada
+emulator x86_64 dengan fixture sintetis. Ini **bukan** verifikasi parity.

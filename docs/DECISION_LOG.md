@@ -23,3 +23,8 @@
 - 2026-12-13 — F4 mulai dari SQLite privat pada `Dispatchers.IO`, tanpa layar palsu/izin jaringan. Binding UniFFI dihasilkan dari ELF; artifact JNA/compiler bundle dikunci SHA-256. Bukti fisik dan lisensi transitif rilis tetap terpisah.
 - 2026-12-14 — Hilangkan `expect` pada cleanup snapshot privat: hard-link memakai path lokal yang telah divalidasi dan cleanup mengembalikan error bertipe bila guard sudah dilepas; uji mengunci bahwa menghapus nama staging tidak menghapus inode yang dipublikasikan.
 - 2026-12-14 — Tidak ada screenshot Telegram dari pengguna pada sesi ini; lanjutkan memakai token/hipotesis terdokumentasi tanpa klaim parity dan tandai review visual pengguna sebagai pekerjaan terbuka.
+- 2026-12-14 — UI produk dimulai dengan Compose ("TgLike") menggantikan Activity platform; AGP 9.5.3 built-in Kotlin plus plugin Compose 2.4.21, Compose BOM 2026.09.00 (compileSdk 37). Versi diturunkan dari dokumentasi Android; kompilasi dibuktikan di CI, bukan diasumsikan.
+- 2026-12-14 — Tutup PR #22 (draf sesi lain) alih-alih melanjutkannya: isinya (probe berkas) diganti layar produk dan penghitung antrean; perubahan dibuat dari `main` agar riwayat tetap lurus.
+- 2026-12-14 — Antrean memakai ulang `Queue::counts()` (dua agregat terindeks + decode rencana di Rust) alih-alih menambah tabel hitung; `done_bytes` diturunkan dari `plan_bytes`, bukan angka karangan.
+- 2026-12-14 — Berkas SQLite pindah ke `noBackupFilesDir/core/offline.db` supaya tidak ikut auto-backup Android; harness uji disesuaikan, bukan menambal path lama.
+- 2026-12-14 — Ikon memakai glyph teks sementara (tanpa aset Telegram, tanpa vektor tiruan); ronde parity pengguna yang menutup celah visual.

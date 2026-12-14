@@ -1,5 +1,9 @@
 plugins {
     id("com.android.application") version "9.5.3"
+    // AGP 9 compiles Kotlin itself; only the Compose compiler plugin is applied.
+    // Its version sets the KGP version for this module, and matches the kotlinc
+    // bundle used for the UniFFI-generated sources.
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
 }
 
 val buildAbi = providers.environmentVariable("TG_ANDROID_TEST_ABI").orElse("arm64-v8a").get()
@@ -21,8 +25,17 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = if (upgradeSmoke) 2 else 1
-        versionName = "0.1.0-offline"
+        versionName = "0.2.0-offline"
         ndk.abiFilters.add(buildAbi)
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
     }
 
     // An emulator-only ABI build must not produce a release variant.
@@ -48,6 +61,7 @@ android {
         kotlin.srcDir(layout.buildDirectory.dir("rust-kotlin").get().asFile)
         jniLibs.srcDir(layout.buildDirectory.dir("rust-libs").get().asFile)
     }
+
 }
 
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
@@ -57,4 +71,15 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
 dependencies {
     implementation(files(layout.buildDirectory.file("rust-deps/jna.aar").get().asFile))
     implementation(files(layout.buildDirectory.file("rust-deps/coroutines.jar").get().asFile))
+
+    // Compose BOM 2026.09.00 resolves Compose UI 1.12.x, which requires compileSdk 37
+    // (Compose 1.13 requires 37.1). Versions are pinned, not dynamic.
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
+
+    testImplementation("junit:junit:4.13.2")
 }
