@@ -14,8 +14,11 @@ if [[ $MODE == compiler || ( $MODE == retry-compiler && $1 == --refresh-dependen
     printf "* What went wrong:\nExecution failed for task ':app:compileDebugKotlin'.\ne: Unresolved reference\n"
     exit 7
 fi
+if [[ ( $MODE == silent-rate-limit || $MODE == compose-plugin ) && $(wc -l < "$CALLS") == 2 ]]; then
+    exit 0
+fi
 if [[ $MODE == unrelated ]]; then
-    printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve example:unrelated:2.4.0.\n"
+    printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not find example:unrelated:2.4.0.\n"
     exit 1
 fi
 if [[ $MODE == retry-success && $1 == --refresh-dependencies ]]; then
@@ -24,7 +27,14 @@ fi
 if [[ $MODE == rate-limit-success && $(wc -l < "$CALLS") == 2 ]]; then
     exit 0
 fi
-printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.4.0.\n"
+if [[ $MODE == compose-plugin ]]; then
+    # The real Compose-plugin 429: the artifact is named, and no status line survives.
+    printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin:2.4.21.\n   Required by:\n> Could not resolve org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21.\n"
+elif [[ $MODE == silent-rate-limit ]]; then
+    printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve org.jetbrains.kotlin:[redacted]:2.4.21.\n"
+else
+    printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.4.0.\n"
+fi
 if [[ $MODE == rate-limit-* ]]; then
     printf '   > Received status code 429 from server: Too Many Requests\n'
 fi
@@ -40,7 +50,10 @@ verify() {
         > "$work/$mode.out" || status=$?
     test "$status" = "$expected_status"
     test "$(wc -l < "$CALLS")" = "$expected_calls"
-    if [[ "$expected_calls" == 2 ]]; then
+    if [[ "$mode" == silent-rate-limit ]]; then
+        # No artifact is reported missing, so metadata is left alone and only time is added.
+        test "$(tail -n 1 "$CALLS")" = "$(head -n 1 "$CALLS")"
+    elif [[ "$expected_calls" == 2 ]]; then
         test "$(tail -n 1 "$CALLS")" = "--refresh-dependencies $(head -n 1 "$CALLS")"
         grep -q '::warning title=Gradle dependency resolution::' "$work/$mode.out"
     else
@@ -53,6 +66,8 @@ verify unrelated 1 1
 verify retry-success 0 2
 verify retry-still-missing 1 2
 verify retry-compiler 7 2
+verify compose-plugin 0 2
+verify silent-rate-limit 0 2
 cat > "$work/sleep" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$SLEEPS"

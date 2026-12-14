@@ -38,15 +38,24 @@ else
 fi
 
 # Two known, bounded failure classes: a missing Kotlin stdlib on the AGP buildscript
-# classpath, and a 429 from a dependency repository during resolution. Neither is a code
-# failure; retry once with a short backoff and let a real failure surface.
+# classpath, and a 429 from a dependency repository. Maven Central answers the Compose
+# plugin's POM requests with 429 often enough that the message is sometimes only
+# "Could not resolve org.jetbrains.kotlin:<plugin>:<version>" with no status line, so a
+# buildscript-classpath failure that names no artifact as missing is treated the same way.
+# A real failure still surfaces after exactly one retry.
 classpath_failure=false
+silent_resolution_failure=false
 rate_limited=false
 if [[ "$online" == true && "$first_status" == 1 ]] &&
     ! grep -Eq '(^e:|Execution failed for task)' "$log"; then
-    if grep -Fq "Could not resolve all artifacts for configuration 'classpath'." "$log" &&
-        grep -Eq 'Could not (find|resolve) org\.jetbrains\.kotlin:kotlin-stdlib:2\.4\.0[.]([[:space:]]|$)' "$log"; then
-        classpath_failure=true
+    if grep -Fq "Could not resolve all artifacts for configuration 'classpath'." "$log"; then
+        if grep -Eq 'Could not (find|resolve) org\.jetbrains\.kotlin:(kotlin-stdlib|kotlin-gradle-plugin|plugin\.compose)[^ ]*' "$log"; then
+            classpath_failure=true
+        elif ! grep -Fq 'Could not find' "$log"; then
+            # No artifact is reported missing, so this is a transient resolution failure.
+            classpath_failure=true
+            silent_resolution_failure=true
+        fi
     fi
     if grep -Fq "Could not resolve all" "$log" &&
         grep -Eiq 'status( code)?[[:space:]]+429([^0-9]|$)' "$log"; then
@@ -55,11 +64,12 @@ if [[ "$online" == true && "$first_status" == 1 ]] &&
 fi
 if [[ "$classpath_failure" == true || "$rate_limited" == true ]]; then
     retry_args=("$@")
-    if grep -Eiq 'status( code)?[[:space:]]+429([^0-9]|$)' "$log"; then
-        echo '::warning title=Gradle dependency resolution::Kotlin stdlib classpath resolution was rate-limited; waiting 20 seconds before one retry without refreshing metadata'
+    if [[ $silent_resolution_failure == true ]] ||
+        grep -Eiq 'status( code)?[[:space:]]+429([^0-9]|$)' "$log"; then
+        echo '::warning title=Gradle dependency resolution::Dependency resolution was rate-limited; waiting 20 seconds before one retry without refreshing metadata'
         sleep 20
     else
-        echo '::warning title=Gradle dependency resolution::Kotlin stdlib 2.4.0 could not resolve on the buildscript classpath; retrying once with refreshed metadata'
+        echo '::warning title=Gradle dependency resolution::A buildscript classpath artifact did not resolve; retrying once with refreshed metadata'
         retry_args=(--refresh-dependencies "$@")
     fi
     if run_gradle "$log.retry" "${retry_args[@]}"; then
