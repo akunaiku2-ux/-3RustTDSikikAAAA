@@ -100,23 +100,30 @@ class MainActivity : Activity() {
         queueSummary.visibility = View.GONE
         storageNotice.setText(R.string.storage_opening)
         scope.launch {
-            val summary = when (withContext(Dispatchers.IO) { openStorage() }) {
+            val status = withContext(Dispatchers.IO) { openStorage() }
+            val summary = when (status) {
                 LocalStorageStatus.READY_EMPTY -> R.string.queue_empty
                 LocalStorageStatus.READY_QUEUED -> R.string.queue_queued
                 LocalStorageStatus.READY_PREVIOUSLY_RUNNING -> R.string.queue_previously_running
                 LocalStorageStatus.READY_SOURCE_BLOCKED -> R.string.queue_source_blocked
                 LocalStorageStatus.READY_NEEDS_REVIEW -> R.string.queue_needs_review
                 LocalStorageStatus.READY_COMPLETED -> R.string.queue_completed
-                LocalStorageStatus.UNAVAILABLE -> null
+                LocalStorageStatus.UNAVAILABLE, LocalStorageStatus.UNSUPPORTED_SCHEMA -> null
             }
             openingStorage = false
-            if (summary == null) {
-                storageNotice.setText(R.string.storage_unavailable)
-                retryStorageButton.visibility = View.VISIBLE
-            } else {
-                storageNotice.setText(R.string.storage_ready)
-                queueSummary.setText(summary)
-                queueSummary.visibility = View.VISIBLE
+            when {
+                status == LocalStorageStatus.UNSUPPORTED_SCHEMA -> {
+                    storageNotice.setText(R.string.storage_unsupported_schema)
+                }
+                summary == null -> {
+                    storageNotice.setText(R.string.storage_unavailable)
+                    retryStorageButton.visibility = View.VISIBLE
+                }
+                else -> {
+                    storageNotice.setText(R.string.storage_ready)
+                    queueSummary.setText(summary)
+                    queueSummary.visibility = View.VISIBLE
+                }
             }
         }
     }

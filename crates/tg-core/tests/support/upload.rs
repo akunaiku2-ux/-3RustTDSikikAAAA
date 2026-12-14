@@ -468,6 +468,10 @@ fn private_snapshots_resume_without_the_original_and_keep_scopes_separate()
     let destination = scratch.path().join("download");
     for (space, id) in [(OTHER, first), (OTHER, second)] {
         assert!(matches!(
+            queue.prepare_saved_download(space, id),
+            Err(SavedDownloadError::Unavailable)
+        ));
+        assert!(matches!(
             queue.publish_saved_download::<Cursor<&[u8]>>(
                 space,
                 id,
@@ -511,6 +515,31 @@ fn private_snapshots_resume_without_the_original_and_keep_scopes_separate()
     assert_eq!(reads.get(), 1);
     assert!(!stage.exists());
     assert!(!destination.exists());
+    let saved = queue.prepare_saved_download(FIRST, first)?;
+    // Resolve and stream after closing the database; the scoped target and
+    // manifest stay pinned, and the caller can prepare response metadata first.
+    drop(queue);
+    assert_eq!(saved.total_bytes(), 10);
+    assert!(matches!(
+        saved.select_bytes(Some("bytes=10-")),
+        Err(tg_core::ByteRangeError::Unsatisfiable)
+    ));
+    let selected = saved.select_bytes(Some("bytes=3-6"))?;
+    assert_eq!(selected.range(), 3..7);
+    assert!(selected.is_partial());
+    let mut opened = Vec::new();
+    let mut output = Vec::new();
+    selected.copy_verified(
+        |requested, ordinal| {
+            opened.push(ordinal);
+            open_part(requested, ordinal)
+        },
+        &mut output,
+        || true,
+    )?;
+    assert_eq!(opened, [0, 1]);
+    assert_eq!(output, b"3456");
+    let queue = Queue::open(&db)?;
     queue.publish_saved_download(FIRST, first, open_part, &stage, &destination)?;
     assert_eq!(fs::read(&destination)?, b"0123456789");
     assert!(matches!(
@@ -536,6 +565,10 @@ fn private_snapshots_resume_without_the_original_and_keep_scopes_separate()
     assert_eq!(required(queue.get(FIRST, first)?)?.state, JobState::Done);
     let fixture = rusqlite::Connection::open(&db)?;
     fixture.execute("UPDATE jobs SET checkpoint=2 WHERE id=?1", [first])?;
+    assert!(matches!(
+        queue.prepare_saved_download(FIRST, first),
+        Err(SavedDownloadError::Queue(QueueError::CorruptState))
+    ));
     let forbidden_read = |_, _| -> Option<Cursor<&[u8]>> { unreachable!() };
     assert!(matches!(
         queue.publish_saved_download(FIRST, first, forbidden_read, &stage, &broken_destination),

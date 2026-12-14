@@ -2,18 +2,20 @@
 #![forbid(unsafe_code)]
 
 mod bridge;
+mod byte_range;
 mod manifest;
 mod queue;
 mod transfer;
 
+pub use byte_range::{ByteRangeError, ByteSelection, PartSlice};
 pub use manifest::{
     DEFAULT_PART_BYTES, DownloadError, Manifest, Part, publish_verified,
     publish_verified_cancellable,
 };
 pub use queue::{
     FolderEntry, Job, JobState, Lease, Queue, QueueError, QueueOverview, RecoveryStep,
-    SavedDownloadError, SearchHit, SnapshotAudit, SnapshotIdle, SnapshotPolicy,
-    SnapshotReferencePage, SnapshotTick, Space, UploadStep,
+    SavedByteRange, SavedDownload, SavedDownloadError, SearchHit, SnapshotAudit, SnapshotIdle,
+    SnapshotPolicy, SnapshotReferencePage, SnapshotTick, Space, UploadStep,
 };
 pub use transfer::{PartStore, StoreError, StoreProof, TransferError, UploadPlan, UploadTarget};
 

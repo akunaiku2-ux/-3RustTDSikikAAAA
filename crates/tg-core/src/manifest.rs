@@ -26,7 +26,8 @@ pub enum DownloadError {
     MissingPart,
     WrongLength,
     WrongHash,
-    /// Cancellation was observed before publication.
+    /// Cancellation was observed. The file publisher has not linked the destination.
+    /// A streaming writer may already have received a verified prefix.
     Cancelled,
     Io(io::Error),
     /// The verified destination was linked, but syncing its directory failed.
@@ -41,7 +42,7 @@ impl std::fmt::Display for DownloadError {
             Self::MissingPart => "missing part",
             Self::WrongLength => "part length differs from manifest",
             Self::WrongHash => "part checksum differs from manifest",
-            Self::Cancelled => "download cancelled before publication",
+            Self::Cancelled => "download cancelled",
             Self::Io(_) => "download I/O failed",
             Self::PublishedNotSynced(_) => "verified download linked but directory sync failed",
         };
@@ -151,7 +152,7 @@ fn publish_verified_with_sync<R: Read>(
     result
 }
 
-fn check_cancel(keep_going: &mut impl FnMut() -> bool) -> Result<(), DownloadError> {
+pub(crate) fn check_cancel(keep_going: &mut impl FnMut() -> bool) -> Result<(), DownloadError> {
     if keep_going() {
         Ok(())
     } else {
@@ -169,28 +170,41 @@ fn assemble<R: Read>(
     for (ordinal, part) in manifest.parts.iter().enumerate() {
         check_cancel(keep_going)?;
         let source = open_part(ordinal).ok_or(DownloadError::MissingPart)?;
-        let mut bounded = source.take(part.bytes);
-        let mut hasher = Sha256::new();
-        while bounded.limit() != 0 {
-            check_cancel(keep_going)?;
-            let count = bounded.read(&mut buffer)?;
-            if count == 0 {
-                return Err(DownloadError::WrongLength);
-            }
-            hasher.update(&buffer[..count]);
-            file.write_all(&buffer[..count])?;
-        }
-        check_cancel(keep_going)?;
-        if bounded.into_inner().read(&mut buffer[..1])? != 0 {
-            return Err(DownloadError::WrongLength);
-        }
-        let actual: [u8; 32] = hasher.finalize().into();
-        if actual != part.sha256 {
-            return Err(DownloadError::WrongHash);
-        }
+        verify_part_into(source, *part, &mut file, &mut buffer, keep_going)?;
     }
     check_cancel(keep_going)?;
     file.sync_all()?;
+    Ok(())
+}
+
+/// Verify full consumption and checksum while writing to private staging or a sink.
+/// Do not pass a public writer: a hash error is only known at the end of the part.
+pub(crate) fn verify_part_into(
+    source: impl Read,
+    part: Part,
+    mut sink: impl Write,
+    buffer: &mut [u8],
+    keep_going: &mut impl FnMut() -> bool,
+) -> Result<(), DownloadError> {
+    let mut bounded = source.take(part.bytes);
+    let mut hasher = Sha256::new();
+    while bounded.limit() != 0 {
+        check_cancel(keep_going)?;
+        let count = bounded.read(buffer)?;
+        if count == 0 {
+            return Err(DownloadError::WrongLength);
+        }
+        hasher.update(&buffer[..count]);
+        sink.write_all(&buffer[..count])?;
+    }
+    check_cancel(keep_going)?;
+    if bounded.into_inner().read(&mut buffer[..1])? != 0 {
+        return Err(DownloadError::WrongLength);
+    }
+    let actual: [u8; 32] = hasher.finalize().into();
+    if actual != part.sha256 {
+        return Err(DownloadError::WrongHash);
+    }
     Ok(())
 }
 

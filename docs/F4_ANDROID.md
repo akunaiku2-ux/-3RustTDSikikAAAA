@@ -12,6 +12,8 @@ Tombol **Periksa file lokal** menggunakan pemilih Android (`ACTION_OPEN_DOCUMENT
 
 Pemeriksaan membaca stream sebenarnya (bukan klaim ukuran provider) pada `Dispatchers.IO`, dengan buffer 32 KiB dan batas 16 MiB ditambah maksimal satu byte untuk membedakan EOF tepat di batas. Hasil hanya jumlah byte, batal, terlalu besar, atau tidak dapat dibaca. Pembatalan lifecycle berlaku antar pembacaan; panggilan provider yang sedang memblokir tidak dipaksa berhenti. Tidak ada penulisan SQLite, antrean baru, perbaikan snapshot, hash konten, atau upload dari pemeriksaan ini.
 
+Jika format SQLite tidak didukung, layar menampilkan pesan kompatibilitas terpisah tanpa tombol retry atau ringkasan antrean. Aplikasi tidak mencoba menurunkan skema atau mereset database. Uji CI memakai versi skema sintetis pada AVD; kegagalan I/O biasa tetap menampilkan opsi retry.
+
 ## Bukti runtime emulator
 
 [49083341718](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49083341718), `8dc904c`, lulus pada Android API 35 **x86_64** dalam mode pesawat. APK debug dari kode aplikasi menggunakan Rust dan JNA native x86_64, tanpa izin Internet. Tes UI melihat status siap saat cold start dan sesudah `am force-stop`; tes juga memeriksa header SQLite dan identitas file `offline.db` yang sama setelah pembukaan ulang. Artefak laporan `f4-android-startup-report` (`16663057772`); APK x86_64 tidak didistribusikan. ARM64 hanya diverifikasi build/paket, bukan eksekusi. API 26, R8, rotasi dan perangkat fisik belum diuji oleh smoke ini.

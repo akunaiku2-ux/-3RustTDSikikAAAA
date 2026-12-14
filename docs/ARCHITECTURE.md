@@ -30,3 +30,9 @@ Keystore membungkus material lokal dan dapat kehilangan akses karena reset/inval
 ## Urutan F3 yang diusulkan
 
 Mulai dari domain/transport palsu dan tes karakterisasi → pembungkus worker serta migrasi SQLite → antrean durabel dan pembatasan → aliran manifest/staging → adapter platform dan API berikutnya. Jangan menyediakan UI untuk alur yang belum diimplementasikan. Sesuaikan urutan dengan penutupan F2; adapter Telegram nyata tetap tunduk pada kepatuhan dan bukti terpisah.
+
+### Primitif rentang offline
+
+`Manifest::select_bytes` menafsirkan satu pilihan `bytes` (tertutup, sampai akhir, atau suffix) dari input maksimal 64 byte dan menghasilkan irisan per bagian dalam urutan manifest tanpa mengalokasikan daftar. Batas akhir internal bersifat eksklusif. Hasil membedakan rentang rusak, format yang tidak didukung, dan rentang yang tidak beririsan. Pilihan ini tidak membaca ataupun memverifikasi payload; adapter berikutnya harus memverifikasi sumber serta scope sebelum membuka data dan menangani kebijakan respons HTTP. Belum ada listener, token, Media3, pembacaan parsial dari transport, atau akses Telegram pada irisan ini.
+
+`ByteSelection::copy_verified` mengalirkan irisan hanya dari sumber lokal *seekable* dan imutabel yang dipercaya. Setiap bagian yang tersentuh diverifikasi penuh (ukuran dan SHA-256) sebelum irisan bagian itu ditulis. File/stream yang sama dibaca ulang setelah verifikasi; adapter wajib mencegah perubahan byte di antara kedua pembacaan. Satu buffer 64 KiB dipakai ulang, tetapi latensi pembacaan pertama bergantung pada ukuran bagian. Kesalahan atau pembatalan bisa meninggalkan prefiks terverifikasi pada writer; hasil seperti itu bukan unduhan lengkap. Untuk publikasi berkas atomik, tetap gunakan `publish_verified`. Ini belum menghubungkan rentang ke SAF, HTTP atau transport jaringan.

@@ -1,4 +1,4 @@
-use crate::{Queue, QueueOverview};
+use crate::{Queue, QueueError, QueueOverview};
 use std::path::Path;
 
 #[derive(uniffi::Enum)]
@@ -10,6 +10,7 @@ pub enum LocalStorageStatus {
     ReadyNeedsReview,
     ReadyCompleted,
     Unavailable,
+    UnsupportedSchema,
 }
 
 /// Called on Android's I/O dispatcher. No network, source files, or account details.
@@ -22,6 +23,7 @@ pub async fn prepare_local_storage(database_path: String) -> LocalStorageStatus 
         Ok(Ok(QueueOverview::SourceBlocked)) => LocalStorageStatus::ReadySourceBlocked,
         Ok(Ok(QueueOverview::NeedsReview)) => LocalStorageStatus::ReadyNeedsReview,
         Ok(Ok(QueueOverview::Completed)) => LocalStorageStatus::ReadyCompleted,
+        Ok(Err(QueueError::UnsupportedSchema)) => LocalStorageStatus::UnsupportedSchema,
         _ => LocalStorageStatus::Unavailable,
     }
 }
