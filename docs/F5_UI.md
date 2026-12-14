@@ -24,9 +24,27 @@ semua versi tetap.
 - Ruang Telegram tidak ditampilkan karena sesi belum ada.
 - Tangkapan layar hanya dari aplikasi ini (fixture sintetis) di emulator CI.
 
+## Tes unit JVM
+
+`android/app/src/test/kotlin/` (JUnit 4, `:app:testDebugUnitTest` yang sudah ada di CI)
+berisi 8+4 tes tanpa runtime Android, ViewModel, atau dispatcher:
+
+- `ui/HomeStateTest.kt` — `storageStateFor()` (fungsi murni baru di `HomeViewModel.kt`)
+  untuk `Ready`/`Unavailable`/`UnsupportedSchema`, state awal `Opening`, `noCounts()`,
+  `formatBytes()` (B/KB/MB/GB/TB), indeks chip `TRANSFERS_TAB`, dan item drawer yang
+  fiturnya belum ada harus tetap `enabled = false`. Label subjudul yang diuji sama dengan
+  yang di-assert smoke emulator.
+- `design/ThemeTest.kt` — warna Day/Night terukur, `TgAccent` hanya mengganti
+  `accent`/`badge`, dan `avatarColor()` deterministik.
+
+`storageStateFor()`/`subtitleFor()`/`formatBytes()`/`noCounts()` sekarang `public` (bukan
+`internal`) supaya tes tidak bergantung pada friend-module Kotlin di AGP 9.
+
 ## Verifikasi
 
 Dibuktikan hanya oleh CI (tidak ada toolchain Rust/Java di sandbox sesi ini):
-kompilasi Rust + klien palsu, kompilasi Kotlin/Compose, `lint`, `apk-verify`, lalu smoke
-emulator x86_64 + tangkapan layar. Status perangkat ARM64 tetap
+kompilasi Rust + klien palsu, kompilasi Kotlin/Compose, tes unit JVM, `lint`,
+`apk-verify`, lalu smoke emulator x86_64 + tangkapan layar. Tes unit JVM lulus di CI run
+`49294178500`; smoke emulator `49294178063` dan ARM64 host `49294178183` juga **success**
+pada commit yang sama (`b5da8e0`). Status perangkat ARM64 tetap
 **[BELUM DIVERIFIKASI DI PERANGKAT]**.

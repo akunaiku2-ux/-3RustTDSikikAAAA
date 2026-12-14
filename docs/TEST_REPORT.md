@@ -11,6 +11,11 @@ CI `49278239779` dan ARM64 `49278244254` juga **success** pada kode yang sama; d
 
 Tingkat:
 - **[CI-HOST]** tes Rust termasuk `Queue::counts` (dua agregat terindeks + decode `plan_bytes`).
+- **[CI-HOST] [JVM-UNIT]** 12 tes unit JVM Kotlin (`android/app/src/test/kotlin`, JUnit 4)
+  untuk `storageStateFor()`, `noCounts()`, `subtitleFor()`, `formatBytes()`, indeks chip
+  transfer, item drawer nonaktif, token Day/Night, `TgAccent`, dan `avatarColor()`.
+  `:app:testDebugUnitTest` lulus pada `b5da8e0` ([CI 49294178500](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49294178500));
+  ini JVM host, bukan runtime Android.
 - **[CI-LINTAS-TARGET]** cross-build aarch64 + APK arm64-v8a (job `android-debug` pada CI).
 - **[EMULATOR]** API 26 dan 35 x86_64: instalasi, cold start, reopen setelah force-stop,
   ringkasan antrean (kosong/terkirim/menunggu/sumber terblokir/perlu tinjauan) dari fixture
