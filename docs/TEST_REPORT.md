@@ -2,22 +2,26 @@
 
 ## Slice F5 (UI Compose) — status pada 2026-12-14
 
-[HASIL-CI] Rust host + ARM64 Linux lulus pada `a3a1fbd`-series; lihat tautan run per commit di
-`STATUS.md`. Build Android arm64-v8a dengan Compose **berhasil** (lihat CI run yang tertaut di
-`STATUS.md`); verifikasi APK (ABI hanya arm64-v8a, ELF 16 KiB, zipalign, apksigner, anggaran
-ukuran, jumlah dex) berjalan di job yang sama. Artefak: `tg-cloud-arm64-v8a-debug`,
-`ci-report`; smoke emulator menghasilkan `tg-cloud-ui-screens-*` (home, drawer, night,
-landscape) dari aplikasi ini sendiri.
+[HASIL-CI] Kode teruji `3e7a7ac`. Uji emulator Android untuk UI Compose **lulus**: [F4 Android
+startup smoke 49275757666](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49275757666),
+dua job `x86-64-smoke` (debug dan minified/R8). Artefak: `tg-cloud-ui-screens-debug`,
+`tg-cloud-ui-screens-minifiedSmoke`, `f4-android-startup-report-api26-debug`,
+`f4-android-startup-report-api35-debug`, `f4-android-startup-report-api35-minifiedSmoke`.
+Detail per commit ada di `STATUS.md`.
 
 Tingkat:
-- **[CI-HOST]** tes Rust termasuk `Queue::counts` (dua agregat + decode `plan_bytes`).
-- **[CI-LINTAS-TARGET]** cross-build aarch64 + APK arm64-v8a.
+- **[CI-HOST]** tes Rust termasuk `Queue::counts` (dua agregat terindeks + decode `plan_bytes`).
+- **[CI-LINTAS-TARGET]** cross-build aarch64 + APK arm64-v8a (job `android-debug` pada CI).
 - **[EMULATOR]** API 26 dan 35 x86_64: instalasi, cold start, reopen setelah force-stop,
-  ringkasan antrean, SQLite privat di `no_backup/core`, pemasangan ulang/pembaruan sintetis,
-  rotasi, tangkapan layar. Playwright/Paparazzi tidak dipakai: tangkapan berasal dari
-  `screencap` emulator.
-- **[PERANGKAT NYATA]** belum ada. Runtime ARM64 fisik, RAM, baterai, cold start perangkat,
-  dan parity visual Telegram: **[BELUM DIVERIFIKASI DI PERANGKAT]**.
+  ringkasan antrean (kosong/terkirim/menunggu/sumber terblokir/perlu tinjauan) dari fixture
+  SQLite privat di `no_backup/core`, jalur DB terblokir → tidak tersedia + `Coba lagi`,
+  skema tak dikenal tanpa retry, migrasi v8→v9, retry eksplisit, rotasi lanskap, tema
+  terang/gelap, dan pemasangan ulang di tempat. Empat tangkapan layar per varian berasal
+  dari `screencap` emulator (bukan Playwright/Paparazzi).
+- **[BELUM DIVERIFIKASI]** isi tangkapan layar belum ditinjau secara visual (artefak tidak
+  dapat diunduh dari sandbox); parity visual Telegram belum dinilai.
+- **[PERANGKAT NYATA]** belum ada. Runtime ARM64 fisik, RAM, baterai, cold start perangkat:
+  **[BELUM DIVERIFIKASI DI PERANGKAT]**.
 - Login/upload/download Telegram, streaming, torrent, enkripsi, dan Sinkron Folder belum
   diimplementasikan — jangan membaca bagian historis di bawah sebagai klaim fitur tersebut.
 

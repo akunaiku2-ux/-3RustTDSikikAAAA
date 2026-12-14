@@ -1,5 +1,15 @@
 # Status — 2026-12-14
 
+## Sesi aktif — `arena/17975fc7-3rusttdsikikaaaa` (PR #25)
+
+- [HASIL-CI] Uji emulator Android untuk UI Compose **lulus** pada `3e7a7ac`: [F4 Android startup smoke 49275757666](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49275757666), dua job `x86-64-smoke` (debug dan minified/R8) **success**. Artefak: `tg-cloud-ui-screens-debug` (118954 byte), `tg-cloud-ui-screens-minifiedSmoke` (115200 byte), `f4-android-startup-report-api26-debug`, `f4-android-startup-report-api35-debug`, `f4-android-startup-report-api35-minifiedSmoke`.
+  - Anotasi run membuktikan: layar siap + ringkasan antrean, fixture SQLite privat (kosong/terkirim/menunggu/sumber terblokir/perlu tinjauan), v8→v9 tanpa kehilangan job, skema tak dikenal tanpa retry, jalur DB terblokir → tidak tersedia tanpa crash, retry eksplisit membuka DB yang sama tanpa restart, landscape melayout ulang dengan data antrean tidak berubah, pemasangan ulang 1→1 di tempat, R8 mapping mempertahankan titik masuk UniFFI.
+  - Tangkapan layar (`home.png`, `drawer.png`, `home-night.png`, `home-landscape.png`) ada di dalam artefak `tg-cloud-ui-screens-*`; isinya belum ditinjau secara visual dan artefak tidak dapat diunduh dari sandbox ini. Review parity visual pengguna tetap pekerjaan terbuka.
+  - Ini **emulator x86_64**, bukan perangkat ARM64 fisik.
+- [HASIL-CI] Run CI dan ARM64 pada SHA `3e7a7ac` didispatch ulang dan hasilnya dicatat di bawah setelah selesai.
+- [KEPUTUSAN] Cermin Maven Central (init script) menggantikan percobaan retry berulang; lihat `DECISION_LOG.md`. Alasan: 429 Maven Central pada runner bersama GitHub, bukan cacat kode.
+- [BATAS] Belum ada login Telegram, upload/download, streaming, torrent, atau Sinkron Folder. UI menampilkan status "Telegram nonaktif" secara jujur.
+
 ## Sesi aktif — `arena/200b9864-3rusttdsikikaaaa`
 
 - [Draft PR #23](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/23): pembacaan verifikasi dan byte-range mengulang I/O `Interrupted` dengan pemeriksaan pembatalan. [CI 49226973394](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49226973394) job `verify` dan [Linux ARM64 49226973415](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49226973415) lulus untuk `dc2173fae778971e1f8db8de220400c7c20a5eea`. Ini bukti host, bukan hasil Android pada revisi berikutnya.
