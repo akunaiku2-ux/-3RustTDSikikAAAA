@@ -2,7 +2,7 @@
 
 ## Bukti terbaru
 
-[HASIL-CI] Commit branch terkini `74b6eec8d7a4cfaa09187ed8c5580db7e29e1fce` (perubahan kode yang diuji ada di `700ae4ca94ce0c3c03dd602df688a6acd554420e`):
+[HASIL-CI] Kode perubahan diuji di `700ae4ca94ce0c3c03dd602df688a6acd554420e`; full CI terakhir lulus pada `74b6eec8d7a4cfaa09187ed8c5580db7e29e1fce`. Tindak lanjut dokumentasi di branch (`94859e7fc97c0bdce30edc90cccd0322ad024e99`) tidak mengubah kode aplikasi.
 - [CI PR 49224238821](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49224238821) **success**: Rust format/Clippy/tes/build; build Android arm64-v8a; lint dan tes Android; pemeriksaan ABI, alignment, ukuran serta signing debug. Artefak `tg-cloud-arm64-v8a-debug` dan `ci-report`. APK debug bukan rilis dan tidak boleh dipakai untuk pembaruan instalasi bertanda tangan lain.
 - [F4 smoke 49224238824](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49224238824) **success**: startup/reopen API 26 x86_64; API 35 x86_64 mencakup fixture ringkasan antrean, SAF read-only, rotasi, SQLite, pemasangan ulang/pembaruan sintetis; varian minified/R8 juga lulus. Laporan: `f4-android-startup-report-api26-debug`, `f4-android-startup-report-api35-debug`, `f4-android-startup-report-api35-minifiedSmoke`.
 - [Linux ARM64 host 49224238805](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49224238805) **success** pada `aarch64-unknown-linux-gnu`. Ini bukan eksekusi Android ARM64.

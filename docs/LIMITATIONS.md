@@ -1,6 +1,6 @@
 # Keterbatasan yang diketahui
 
-- [HASIL-CI] Sampai commit dasar `e3612de5d370847de3769667d9622ee569f44eb9`, CI [run 49222307782](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49222307782) **success**: Rust host verify dan build APK debug ARM64, termasuk verifikasi paket. Artefak `tg-cloud-arm64-v8a-debug` adalah build debug dan **TIDAK UNTUK PEMBARUAN**. Ini bukan release.
+- [HASIL-CI] Perubahan kode `700ae4ca94ce0c3c03dd602df688a6acd554420e` lulus [CI 49224238821](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49224238821) pada docs head `74b6eec8d7a4cfaa09187ed8c5580db7e29e1fce`: Rust host, cross-build dan verifikasi APK arm64-v8a; artefak `tg-cloud-arm64-v8a-debug`. Ini build debug dan **TIDAK UNTUK PEMBARUAN**, bukan release.
 - [BELUM DIVERIFIKASI DI PERANGKAT] Runtime APK arm64-v8a pada perangkat Android ARM64 fisik. Smoke emulator yang didokumentasikan adalah x86_64; build lintas-target/paket ARM64 bukan bukti eksekusi ARM64.
 - Aplikasi saat ini menyediakan kesiapan SQLite privat, ringkasan antrean offline, retry pembukaan storage, dan pemeriksaan baca-saja dokumen lokal yang dipilih (dibatasi 16 MiB). Pemilih tersebut tidak menyimpan salinan, membuat antrean, mengunggah, atau mengunduh.
 - Belum ada login Telegram, adapter jaringan MTProto, pool bot, transfer Telegram nyata, UI Jetpack Compose produk, alur ruang penyimpanan lengkap, streaming/Media3, backup, sinkronisasi folder, torrent, atau enkripsi produk. Jangan menganggap fungsi inti yang masih ada di Rust sudah tersedia melalui UI atau jembatan Android.
