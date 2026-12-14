@@ -84,10 +84,16 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
-// UniFFI's generated Kotlin needs kotlinx-coroutines. The runtime comes from the pinned
-// jar that ci/stage-android-bridge.sh supplies (and verifies by SHA-256), so a second copy
-// pulled in by a library would be a duplicate class. Keep exactly one source.
-configurations.configureEach {
-    exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core")
-    exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core-jvm")
+// UniFFI's generated Kotlin needs kotlinx-coroutines. That runtime is the pinned jar
+// supplied (and checksum-verified) by ci/stage-android-bridge.sh. A library may pull a
+// second copy, which AGP rejects as duplicate classes, so drop the module coordinates from
+// this module's own compile and runtime classpaths. The Kotlin compiler's classpath is
+// deliberately untouched: it needs coroutines to run.
+listOf("debug", "release", "minifiedSmoke", "debugUnitTest", "testDebugUnitTest").forEach { variant ->
+    listOf("CompileClasspath", "RuntimeClasspath").forEach { suffix ->
+        configurations.findByName("$variant$suffix")?.apply {
+            exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core")
+            exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core-jvm")
+        }
+    }
 }
