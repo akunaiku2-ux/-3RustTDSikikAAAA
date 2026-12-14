@@ -23,4 +23,10 @@
         <item quantity="other">File readable: %1$d bytes. Nothing saved or uploaded.</item>
     </plurals>
     <string name="storage_retry">Retry opening storage</string>
+    <string name="prune_none">No empty nested folders to clean up.</string>
+    <string name="prune_invalid_scope">Folder cleanup skipped: no account selected.</string>
+    <plurals name="prune_removed">
+        <item quantity="one">Removed %1$d empty folder. No files were deleted.</item>
+        <item quantity="other">Removed %1$d empty folders. No files were deleted.</item>
+    </plurals>
 </resources>

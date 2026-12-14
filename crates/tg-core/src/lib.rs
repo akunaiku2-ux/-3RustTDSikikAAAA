@@ -1,12 +1,13 @@
 //! Offline transfer primitives. No Telegram connections or credentials.
 #![forbid(unsafe_code)]
 
-mod bridge;
+pub mod bridge;
 mod byte_range;
 mod manifest;
 mod queue;
 mod transfer;
 
+pub use bridge::{FolderPruneOutcome, FolderPruneResult, LocalStorageStatus, classify_prune};
 pub use byte_range::{ByteRangeError, ByteSelection, PartSlice};
 pub use manifest::{
     DEFAULT_PART_BYTES, DownloadError, Manifest, Part, publish_verified,

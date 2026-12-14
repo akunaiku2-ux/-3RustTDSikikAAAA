@@ -276,6 +276,15 @@ test "$(adb exec-out run-as "$pkg" head -c 15 databases/offline.db)" = 'SQLite f
 
 echo '::notice title=Android startup smoke::First launch reached ready and created private SQLite'
 
+# The prune marker is written by the Kotlin caller after the UniFFI/Rust prune
+# returns, so its shape proves the call crossed the FFI boundary into SQLite.
+stage=prune-marker
+if [[ "$api" == 35 ]]; then
+    marker=$(timeout 5 adb exec-out run-as "$pkg" cat databases/prune-status.txt)
+    [[ "$marker" =~ ^outcome=pruned\ removed=[0-9]+\ inconsistent=[0-9]+$ ]]
+    echo '::notice title=Android startup smoke::Folder prune crossed the FFI boundary and reported counts'
+fi
+
 stage=force-stop
 adb shell am force-stop "$pkg"
 if adb shell pidof "$pkg"; then

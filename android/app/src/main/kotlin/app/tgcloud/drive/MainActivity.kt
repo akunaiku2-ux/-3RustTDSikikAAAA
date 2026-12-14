@@ -19,7 +19,9 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.concurrent.Executor
+import uniffi.tg_core.FolderPruneOutcome
 import uniffi.tg_core.LocalStorageStatus
 import uniffi.tg_core.prepareLocalStorage
 
@@ -31,6 +33,7 @@ class MainActivity : Activity() {
 
     private lateinit var storageNotice: TextView
     private lateinit var queueSummary: TextView
+    private lateinit var pruneSummary: TextView
     private lateinit var retryStorageButton: Button
     private var openingStorage = false
 
@@ -47,6 +50,11 @@ class MainActivity : Activity() {
         queueSummary = TextView(this).apply {
             gravity = Gravity.CENTER
             visibility = View.GONE
+        }
+        pruneSummary = TextView(this).apply {
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         retryStorageButton = Button(this).apply {
             setText(R.string.storage_retry)
@@ -76,6 +84,10 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = inset })
+            addView(pruneSummary, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = inset })
             addView(retryStorageButton, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -98,6 +110,7 @@ class MainActivity : Activity() {
         openingStorage = true
         retryStorageButton.visibility = View.GONE
         queueSummary.visibility = View.GONE
+        pruneSummary.visibility = View.GONE
         storageNotice.setText(R.string.storage_opening)
         scope.launch {
             val status = withContext(Dispatchers.IO) { openStorage() }
@@ -123,9 +136,49 @@ class MainActivity : Activity() {
                     storageNotice.setText(R.string.storage_ready)
                     queueSummary.setText(summary)
                     queueSummary.visibility = View.VISIBLE
+                    showPrune()
                 }
             }
         }
+    }
+
+    // The prune runs after the storage probes so a failed prune cannot hide a
+    // storage problem, and it is the only place the app deletes anything.
+    private fun showPrune() {
+        scope.launch {
+            val database = databaseFile()
+            val result = withContext(Dispatchers.IO) { StoragePrune.prune(database) }
+            pruneSummary.setText(R.string.prune_none)
+            var show = true
+            when (result.outcome) {
+                FolderPruneOutcome.PRUNED -> {
+                    pruneSummary.setText(
+                        if (result.foldersRemoved == 0u) {
+                            getString(R.string.prune_none)
+                        } else {
+                            resources.getQuantityString(
+                                R.plurals.prune_removed,
+                                result.foldersRemoved.toInt(),
+                                result.foldersRemoved.toInt(),
+                            )
+                        },
+                    )
+                }
+                FolderPruneOutcome.INVALID_SCOPE -> {
+                    pruneSummary.setText(R.string.prune_invalid_scope)
+                }
+                // A schema or database problem is already reported by the storage
+                // notice; the prune line stays hidden instead of repeating it.
+                FolderPruneOutcome.UNSUPPORTED_SCHEMA,
+                FolderPruneOutcome.UNAVAILABLE,
+                -> show = false
+            }
+            pruneSummary.visibility = if (show) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun databaseFile(): File = getDatabasePath(DATABASE).apply {
+        parentFile?.mkdirs()
     }
 
     // Activity's platform API avoids adding AndroidX just for this one temporary grant.
@@ -181,9 +234,7 @@ class MainActivity : Activity() {
     }
 
     private suspend fun openStorage(): LocalStorageStatus = try {
-        prepareLocalStorage(getDatabasePath("offline.db").apply {
-            parentFile?.mkdirs()
-        }.absolutePath)
+        prepareLocalStorage(databaseFile().absolutePath)
     } catch (_: LinkageError) {
         LocalStorageStatus.UNAVAILABLE
     }
@@ -194,6 +245,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        const val DATABASE = "offline.db"
         const val PICK_FILE = 17
         const val PICKER_PENDING = "picker-pending"
     }

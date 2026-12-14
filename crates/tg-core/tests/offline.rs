@@ -573,3 +573,71 @@ fn prune_keeps_orphaned_folders_and_reports_them() -> Result<(), Box<dyn std::er
     assert!(queue.list_children(FIRST, Some(1), 0)?.is_empty());
     Ok(())
 }
+
+#[test]
+fn prune_outcome_maps_to_a_bridge_result_without_counting_a_failed_call() {
+    use tg_core::{
+        FolderPruneOutcome, FolderPruneResult, QueueError, TreePrune, classify_prune,
+    };
+    let zeroed = |outcome| FolderPruneResult {
+        outcome,
+        folders_removed: 0,
+        inconsistent_folders: 0,
+    };
+    assert_eq!(
+        classify_prune(Ok(TreePrune {
+            folders_removed: 3,
+            inconsistent_folders: 1,
+        })),
+        FolderPruneResult {
+            outcome: FolderPruneOutcome::Pruned,
+            folders_removed: 3,
+            inconsistent_folders: 1,
+        }
+    );
+    assert_eq!(
+        classify_prune(Ok(TreePrune::default())),
+        zeroed(FolderPruneOutcome::Pruned)
+    );
+    assert_eq!(
+        classify_prune(Err(QueueError::InvalidInput)),
+        zeroed(FolderPruneOutcome::InvalidScope)
+    );
+    assert_eq!(
+        classify_prune(Err(QueueError::UnsupportedSchema)),
+        zeroed(FolderPruneOutcome::UnsupportedSchema)
+    );
+    // A busy or corrupt database must never look like a successful prune.
+    assert_eq!(
+        classify_prune(Err(QueueError::CorruptState)),
+        zeroed(FolderPruneOutcome::Unavailable)
+    );
+}
+
+#[test]
+fn empty_nested_folder_created_by_the_ui_caller_is_pruned_through_the_bridge()
+-> Result<(), Box<dyn std::error::Error>> {
+    use tg_core::{FolderPruneOutcome, Space, classify_prune};
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("bridge-prune.db");
+    let scope = Space {
+        account: 1,
+        room: 2,
+    };
+    let queue = Queue::open(&path)?;
+    queue.create_folder(scope, 10, None, "Arsip")?;
+    queue.create_folder(scope, 11, Some(10), "Kosong")?;
+    drop(queue);
+
+    // Same sequence the Android caller performs: open, prune, classify.
+    let mut queue = Queue::open(&path)?;
+    let result = classify_prune(queue.prune_empty_folders(scope));
+    assert_eq!(result.outcome, FolderPruneOutcome::Pruned);
+    assert_eq!(result.folders_removed, 1);
+    assert_eq!(result.inconsistent_folders, 0);
+    // Repeating the call is idempotent, so startup can call it unconditionally.
+    let again = classify_prune(queue.prune_empty_folders(scope));
+    assert_eq!(again.folders_removed, 0);
+    assert_eq!(queue.list_children(scope, None, 0)?.len(), 1);
+    Ok(())
+}
