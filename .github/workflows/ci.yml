@@ -107,11 +107,13 @@ jobs:
           # command's status and hide a failing clippy or test.
           export PATH="$HOME/.cargo/bin:$PATH"
           status=0
+          echo '## Rust gate results' >> "$GITHUB_STEP_SUMMARY"
           for step in 'cargo clippy --workspace --all-targets --locked -- -D warnings' \
                       'cargo test --workspace --locked' \
                       'cargo build --workspace --locked'; do
             eval "$step" 2>&1 | tee -a "$log"
             status=${PIPESTATUS[0]}
+            echo "- \`${step}\`: exit ${status}"
             (( status == 0 )) || break
           done
           if (( status != 0 )); then
