@@ -18,6 +18,9 @@ summary = {
     "queued": ("Offline queue: jobs waiting.", "Antrean offline: ada pekerjaan menunggu."),
     "previously-active": ("Offline queue: a job was last recorded as active.",
                           "Antrean offline: satu pekerjaan terakhir tercatat aktif."),
+    "completed": ("Offline queue: jobs completed.", "Antrean offline: pekerjaan selesai."),
+    "source-blocked": ("Offline queue: a local source needs repair.",
+                       "Antrean offline: sumber lokal perlu diperbaiki."),
     "review": ("Offline queue: a transfer needs review.", "Antrean offline: transfer perlu ditinjau."),
 }
 counts = {

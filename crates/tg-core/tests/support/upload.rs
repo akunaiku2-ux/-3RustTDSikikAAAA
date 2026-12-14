@@ -1340,3 +1340,50 @@ fn part_count_limit_probes_one_byte_and_leaves_no_partial_snapshot()
     assert_eq!(fs::read_dir(root.join("1/2"))?.count(), 0);
     Ok(())
 }
+
+#[test]
+fn snapshot_retries_interrupted_source_at_exact_limit_and_honors_cancellation()
+-> Result<(), Box<dyn std::error::Error>> {
+    struct InterruptReads<'a> {
+        data: Cursor<&'static [u8]>,
+        calls: &'a Cell<u32>,
+    }
+    impl Read for InterruptReads<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let call = self.calls.get();
+            self.calls.set(call + 1);
+            if call.is_multiple_of(2) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            self.data.read(buffer)
+        }
+    }
+
+    let scratch = Scratch::create()?;
+    let queue = Queue::open(&scratch.path().join("upload.db"))?;
+    let root = scratch.path().join("snapshots");
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(3))?,
+        max_bytes: 3,
+    };
+    let calls = Cell::new(0);
+    let source = || InterruptReads {
+        data: Cursor::new(b"abc"),
+        calls: &calls,
+    };
+    assert!(matches!(
+        queue.enqueue_snapshot_upload(&root, FIRST, 1, source(), policy, || calls.get() < 3),
+        Err(TransferError::Source(error)) if error.kind() == io::ErrorKind::Interrupted
+    ));
+    assert_eq!(calls.get(), 3);
+    assert!(queue.list_jobs(FIRST, 0)?.is_empty());
+    assert_eq!(fs::read_dir(root.join("1/2"))?.count(), 0);
+
+    calls.set(0);
+    let id = queue.enqueue_snapshot_upload(&root, FIRST, 1, source(), policy, || true)?;
+    assert_eq!(calls.get(), 4);
+    assert_eq!(queue.list_jobs(FIRST, 0)?[0].id, id);
+    let file = required(fs::read_dir(root.join("1/2"))?.next())??;
+    assert_eq!(fs::read(file.path())?, b"abc");
+    Ok(())
+}
