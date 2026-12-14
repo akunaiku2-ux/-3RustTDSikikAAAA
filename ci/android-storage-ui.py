@@ -11,6 +11,8 @@ texts = [node.get("text", "") for node in root.iter("node")
          if node.get("package") == sys.argv[3]]
 ready = ("Local storage ready.", "Penyimpanan lokal siap.")
 unavailable = ("Could not open local storage.", "Penyimpanan lokal tidak dapat dibuka.")
+unsupported = ("This version cannot open the local database format.",
+               "Versi ini tidak dapat membuka format database lokal.")
 summary = {
     "ready": ("Offline queue: no jobs yet.", "Antrean offline: belum ada pekerjaan."),
     "queued": ("Offline queue: jobs waiting.", "Antrean offline: ada pekerjaan menunggu."),
@@ -24,6 +26,11 @@ if mode == "unavailable":
         text in retry_action for text in texts
     ) and not any(
         text.startswith(("Offline queue:", "Antrean offline:")) for text in texts
+    )
+elif mode == "unsupported-schema":
+    found = any(text.startswith(unsupported) for text in texts) and not any(
+        text in retry_action or text.startswith(("Offline queue:", "Antrean offline:"))
+        for text in texts
     )
 else:
     found = any(text.startswith(ready) for text in texts) and any(

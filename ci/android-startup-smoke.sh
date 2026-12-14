@@ -344,6 +344,31 @@ for mode in ("queued", "review"):
     finally:
         db.close()
 PY
+stage=unsupported-schema-fixture
+python3 - "$work/empty.sqlite" "$work/future.sqlite" <<'PYFUTURE'
+import shutil
+import sqlite3
+import sys
+
+shutil.copyfile(sys.argv[1], sys.argv[2])
+with sqlite3.connect(sys.argv[2]) as db:
+    db.execute("PRAGMA journal_mode=DELETE")
+    db.execute("PRAGMA user_version=999")
+PYFUTURE
+avd_is_owned
+timeout 10 adb shell -T "run-as $pkg tee databases/offline.db" < "$work/future.sqlite" >/dev/null
+future_inode=$(db_identity)
+stage=unsupported-schema-open
+open_and_check unsupported-schema
+timeout 10 adb shell am force-stop "$pkg"
+open_and_check unsupported-schema
+timeout 10 adb shell am force-stop "$pkg"
+test "$future_inode" = "$(db_identity)"
+timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+test "$(sha256sum < "$work/future.sqlite")" = \
+    "$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
+echo '::notice title=Android storage compatibility::Unsupported schema reported without retry, queue exposure, or changes to SQLite'
+
 stage=legacy-v8-fixture-create
 python3 ci/android-v8-fixture.py create "$work/legacy-v8.sqlite"
 stage=legacy-v8-fixture-import
@@ -513,6 +538,7 @@ printf '::notice title=Android replace install::Version %s to %s installed in pl
     fi
     echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
     echo '- A blocked path remained unavailable on retry. Retrying after restoring the file returned to ready with the same database and app process.'
+    echo '- Unsupported schema showed a distinct message without retry or queue details, leaving the SQLite bytes and inode unchanged.'
     echo '- Migrated synthetic v8 SQLite to v9 and reopened: the prior job, checkpoint, lease and cooldown were preserved; no dispatch guard was added.'
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
     echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'

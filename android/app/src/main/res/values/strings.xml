@@ -4,6 +4,7 @@
     <string name="storage_opening">Opening local storage…</string>
     <string name="storage_ready">Local storage ready. Telegram connection is off. Not affiliated with Telegram.</string>
     <string name="storage_unavailable">Could not open local storage. No connection was attempted.</string>
+    <string name="storage_unsupported_schema">This version cannot open the local database format. Use a compatible app version. No local data was reset.</string>
     <string name="queue_empty">Offline queue: no jobs yet.</string>
     <string name="queue_queued">Offline queue: jobs waiting.</string>
     <string name="queue_previously_running">Offline queue: a job was last recorded as active.</string>
