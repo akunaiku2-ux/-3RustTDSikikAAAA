@@ -123,10 +123,10 @@ fn validate_op(op: &SyncOp) -> Result<(), QueueError> {
     match &op.kind {
         SyncKind::Put { title, .. } | SyncKind::Rename { title } => validate_title(title),
         SyncKind::Move { parent } => {
-            if let Some(parent) = parent {
-                if *parent <= 0 || *parent == op.object {
-                    return Err(QueueError::InvalidInput);
-                }
+            if let Some(parent) = parent
+                && (*parent <= 0 || *parent == op.object)
+            {
+                return Err(QueueError::InvalidInput);
             }
             Ok(())
         }
