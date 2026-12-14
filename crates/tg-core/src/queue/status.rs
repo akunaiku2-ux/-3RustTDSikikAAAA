@@ -27,7 +27,7 @@ pub struct QueueCounts {
 
 impl Queue {
     pub fn counts(&self) -> Result<QueueCounts, QueueError> {
-        let totals: (u64, u64, u64, u64, u64) = self.db.query_row(
+        let totals: (i64, i64, i64, i64, i64) = self.db.query_row(
             "SELECT
                  COALESCE(SUM(state=?1), 0),
                  COALESCE(SUM(state=?2), 0),
@@ -46,12 +46,13 @@ impl Queue {
                 ))
             },
         )?;
+        let non_negative = |value: i64| u64::try_from(value).unwrap_or(0);
         Ok(QueueCounts {
-            ready: count(totals.0.saturating_sub(totals.4)),
-            source_blocked: count(totals.4),
-            running: count(totals.1),
-            done: count(totals.2),
-            needs_review: count(totals.3),
+            ready: count(non_negative(totals.0).saturating_sub(non_negative(totals.4))),
+            source_blocked: count(non_negative(totals.4)),
+            running: count(non_negative(totals.1)),
+            done: count(non_negative(totals.2)),
+            needs_review: count(non_negative(totals.3)),
             done_bytes: self.done_bytes()?,
         })
     }

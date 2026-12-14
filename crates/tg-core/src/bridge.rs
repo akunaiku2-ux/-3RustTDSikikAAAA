@@ -29,8 +29,9 @@ pub struct OfflineCounts {
 /// Called on Android's I/O dispatcher. No network, source files, or account details.
 #[uniffi::export]
 pub async fn prepare_local_storage(database_path: String) -> LocalStorageStatus {
-    match std::panic::catch_unwind(|| Queue::open(Path::new(&database_path)).and_then(|q| q.overview()))
-    {
+    match std::panic::catch_unwind(|| {
+        Queue::open(Path::new(&database_path)).and_then(|q| q.overview())
+    }) {
         Ok(Ok(overview)) => storage_status(overview),
         Ok(Err(crate::QueueError::UnsupportedSchema)) => LocalStorageStatus::UnsupportedSchema,
         _ => LocalStorageStatus::Unavailable,
