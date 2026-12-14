@@ -410,11 +410,14 @@ fn queue_counts_are_aggregated_and_do_not_change_scheduler_state()
     let scratch = Scratch::create()?;
     let path = scratch.path().join("queue.db");
     let queue = Queue::open(&path)?;
-    let ids: Vec<_> = (1..=5)
+    let ids = (1..=5)
         .map(|object| queue.enqueue(FIRST, object))
         .collect::<Result<_, _>>()?;
     let db = rusqlite::Connection::open(&path)?;
-    db.execute("UPDATE jobs SET state=1, lease_until=50 WHERE id=?1", [ids[1]])?;
+    db.execute(
+        "UPDATE jobs SET state=1, lease_until=50 WHERE id=?1",
+        [ids[1]],
+    )?;
     db.execute("UPDATE jobs SET state=2 WHERE id=?1", [ids[2]])?;
     db.execute("UPDATE jobs SET state=3 WHERE id=?1", [ids[3]])?;
     db.execute(
