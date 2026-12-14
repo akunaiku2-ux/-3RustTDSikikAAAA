@@ -379,10 +379,7 @@ fn bridge_side_create_and_search_keep_pages_scoped_and_literal()
     assert_eq!(first[1].object, 10);
     let second = queue.search_titles_page(FIRST, "laporan", 17)?;
     assert_eq!(
-        second
-            .iter()
-            .map(|hit| hit.object)
-            .collect::<Vec<i64>>(),
+        second.iter().map(|hit| hit.object).collect::<Vec<i64>>(),
         [18, 19, 20]
     );
     // The query is literal, not FTS syntax: an OR cannot widen the result set.
