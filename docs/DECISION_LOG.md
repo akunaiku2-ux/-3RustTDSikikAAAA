@@ -63,3 +63,7 @@ Skema v10 menambah `sync_ops/sync_fields/sync_objects/sync_checkpoints` dan `Que
 ## 2026-12-14 — Batas FFI sinkron memakai satu validator bersama
 
 `sync_bridge.rs` tidak menyalin aturan validasi queue: ia memeriksa panjang `op_id`/`writer` (16/32 byte) di `parse_operation` murni lalu memanggil `validate_op` yang sama (`validate_sync_op` di root). `apply_sync_ops` menerima batch dan mengembalikan `SyncApplyResult` dengan hitungan `u32` terjenuh (aman atas 32-bit Android) serta `FolderOpOutcome`; `success` hanya berarti batch valid diterapkan, belum berarti setiap op mengubah proyeksi. Panic dan error storage dipetakan ke `Unavailable`/varian outcome, tidak pernah sebagai teks. Modul dipisah dari `bridge.rs` agar tidak bentrok dengan sesi Compose #25/#27; pemanggil Kotlin belum ada.
+
+## 2026-12-14 — Prune ikut layar Compose, bukan panel platform-widget
+
+Setelah #27 men-merge layar Compose, pemanggilan `prune_empty_folders` di `MainActivity` tidak lagi memakai `TextView` melainkan state Compose `pruneText: String?` yang diisi `runPrune()` setelah storage siap dan ditampilkan `StorageStartupScreen` dengan `liveRegion` polite. Teks/plural string dan aturan visibilitas tidak berubah, dan marker `databases/prune-status.txt` tetap ditulis oleh `StoragePrune.prune` sehingga smoke tidak perlu diubah. Konflik `docs/DECISION_LOG.md` diselesaikan dengan mempertahankan butir keputusan `main` lalu menambahkan entri sesi.

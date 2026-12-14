@@ -135,3 +135,13 @@ Pelacakan: [F0 #1](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/1), 
 [HASIL-CI] `e9144ab`: [CI 49296933344](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49296933344) **success**; [ARM64 Linux 49297837673](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49297837673) **success**; [F4 smoke 49297842994](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49297842994) **success** attempt 1. Sebelumnya `7148451`/`ac5e4f1` merah karena `SyncOperation` belum `Clone` (dipakai tes) dan `validate_op` belum publik; keduanya diperbaiki. Tetap bukti host+emulator, bukan perangkat fisik/Telegram nyata.
 
 Catatan: commit dokumentasi ini (`cbd7a4c`) hanya menambah `docs/STATUS.md` dan `docs/DECISION_LOG.md`; kode diuji pada `e9144ab`.
+
+**Merge `main` pasca-PR #27 (head `c00a0ce`):**
+
+- `origin/main` (`7f3e452`, Compose bootstrap F5) sudah di-merge ke cabang sesi. Dua konflik diselesaikan:
+  - `docs/DECISION_LOG.md`: dua butir keputusan KGP/mirror dari `main` dipertahankan di daftar butir, entri sesi ditambahkan setelahnya.
+  - `android/app/src/main/kotlin/app/tgcloud/drive/MainActivity.kt`: versi Compose dari `main` dipakai; pemanggilan prune dipindahkan ke state Compose `pruneText` yang diisi `runPrune()` setelah storage siap, lalu ditampilkan `StorageStartupScreen` (parameter baru `pruneText: String?`, live region polite). Marker `databases/prune-status.txt` tetap ditulis `StoragePrune.prune` sehingga stage smoke `prune-marker` tidak berubah.
+- File sesi lain (folder/sync Rust, FFI, fixture v10) tidak tersentuh konflik.
+- Sisa: PR #25 (Compose home) masih terbuka dan akan menyentuh `MainActivity.kt`/`StorageStartupScreen.kt` lagi; saran urutan merge tetap #28 dulu.
+
+[HASIL-CI] `c00a0ce`: [CI 49300349764](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49300349764) (pull_request) **success**; [CI 49300336072](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49300336072) (dispatch) **success**; [ARM64 Linux 49300349802](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49300349802) **success**; [F4 smoke 49300349718](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49300349718) **success** attempt 1 dengan layar Compose + prune. PR #28 `mergeable=true`, `mergeable_state=clean`.
