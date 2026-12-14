@@ -94,7 +94,7 @@ PATH="$work:$PATH" bash ci/run-android-gradle.sh "$work/gradle-repo" "$work/repo
     --project-dir android :app:assembleDebug > "$work/repo429.out" || status=$?
 test "$status" = 0
 test "$(wc -l < "$CALLS")" = 2
-test "$(cat "$SLEEPS")" = 30
+test "$(cat "$SLEEPS")" = 60
 grep -q '::warning title=Gradle repository status::' "$work/repo429.out"
 ! grep -q -- '--refresh-dependencies' "$CALLS"
 

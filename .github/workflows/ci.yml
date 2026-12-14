@@ -27,6 +27,10 @@ on:
       - 'ci/stage-android-bridge.sh'
       - 'ci/test-android-arm64-device-smoke.sh'
       - 'ci/test-android-gradle-retry.sh'
+      - 'ci/sanitize-failure-log.sh'
+      - 'ci/test-sanitize-failure-log.sh'
+      - 'ci/test-failure-report-redaction.sh'
+      - 'ci/publish-failure-report.sh'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
@@ -69,6 +73,8 @@ jobs:
               ci/android-arm64-device-smoke.sh ci/apk-max-bytes.txt ci/apk-verify.sh ci/build-android-debug.sh \
               ci/gradle-diagnostic.py ci/run-android-gradle.sh ci/stage-android-bridge.sh \
               ci/test-android-arm64-device-smoke.sh ci/test-android-gradle-retry.sh \
+              ci/publish-failure-report.sh ci/sanitize-failure-log.sh ci/test-sanitize-failure-log.sh \
+              ci/test-failure-report-redaction.sh \
               Cargo.toml Cargo.lock rust-toolchain.toml .github/workflows/ci.yml || status=$?
             case "$status" in
               0) android=false ;;
@@ -81,6 +87,10 @@ jobs:
         run: bash ci/test-android-gradle-retry.sh
       - name: Test ARM64 device verifier with fixture commands
         run: bash ci/test-android-arm64-device-smoke.sh
+      - name: Test the failure-report line filter with real log shapes
+        run: bash ci/test-sanitize-failure-log.sh
+      - name: Test that a published report carries no credentials or query strings
+        run: bash ci/test-failure-report-redaction.sh
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: host-linux-x64
