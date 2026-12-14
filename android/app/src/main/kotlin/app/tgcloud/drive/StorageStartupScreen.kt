@@ -86,14 +86,19 @@ internal fun StorageStartupScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_launcher),
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp),
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    BasicText(stringResource(R.string.app_name), style = typography.title)
-                    Spacer(Modifier.height(24.dp))
+                    // Short viewports (landscape) drop the branding so the
+                    // probe hint stays above the fold without scrolling,
+                    // matching the platform screen the smoke asserts on.
+                    if (viewport >= 480.dp) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_launcher),
+                            contentDescription = null,
+                            modifier = Modifier.size(64.dp),
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        BasicText(stringResource(R.string.app_name), style = typography.title)
+                        Spacer(Modifier.height(24.dp))
+                    }
                     BasicText(
                         stringResource(noticeRes),
                         style = typography.body.copy(textAlign = TextAlign.Center),
