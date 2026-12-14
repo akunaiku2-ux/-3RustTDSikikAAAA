@@ -60,6 +60,22 @@ if [[ "$online" == true && "$first_status" == 1 ]] &&
     exit "$final_status"
 fi
 
+# A repository rate limit can hit any artifact, not only the buildscript classpath.
+# It is transient, so retry the same command once after a bounded pause. Compilation,
+# lint and test failures are never retried.
+if [[ "$online" == true && "$first_status" == 1 ]] &&
+    grep -Eiq 'status( code)?[[:space:]]+429([^0-9]|$)' "$log" &&
+    ! grep -Eq '(^e:|Execution failed for task)' "$log"; then
+    echo '::warning title=Gradle repository status::A repository answered HTTP 429; waiting 30 seconds before one retry'
+    sleep 30
+    if run_gradle "$log.ratelimit" "$@"; then
+        exit 0
+    else
+        first_status=$?
+        log="$log.ratelimit"
+    fi
+fi
+
 if [[ "$first_status" != 74 ]]; then
     python3 ci/gradle-diagnostic.py "$log"
 fi

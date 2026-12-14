@@ -15,7 +15,7 @@ pub use manifest::{
 pub use queue::{
     FolderEntry, Job, JobState, Lease, Queue, QueueError, QueueOverview, RecoveryStep,
     SavedByteRange, SavedDownload, SavedDownloadError, SearchHit, SnapshotAudit, SnapshotIdle,
-    SnapshotPolicy, SnapshotReferencePage, SnapshotTick, Space, UploadStep,
+    SnapshotPolicy, SnapshotReferencePage, SnapshotTick, Space, TreePrune, UploadStep,
 };
 pub use transfer::{PartStore, StoreError, StoreProof, TransferError, UploadPlan, UploadTarget};
 

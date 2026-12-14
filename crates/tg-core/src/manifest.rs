@@ -160,9 +160,6 @@ pub(crate) fn check_cancel(keep_going: &mut impl FnMut() -> bool) -> Result<(), 
     }
 }
 
-// An interrupted syscall is retryable, but every retry must observe cancellation.
-pub(crate) fn read_cancellable(
-    reader: &mut impl Read,
 // Interrupted reads have made no progress. Recheck cancellation before retrying,
 // including during the EOF probe, rather than turning a transient signal into failure.
 pub(crate) fn read_cancellable(
@@ -172,9 +169,6 @@ pub(crate) fn read_cancellable(
 ) -> Result<usize, DownloadError> {
     loop {
         check_cancel(keep_going)?;
-        match reader.read(buffer) {
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            result => return Ok(result?),
         match source.read(buffer) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             result => return result.map_err(DownloadError::from),
