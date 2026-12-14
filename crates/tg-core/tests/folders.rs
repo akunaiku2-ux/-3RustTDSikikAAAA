@@ -20,8 +20,8 @@ impl Scratch {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         loop {
             let index = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir()
-                .join(format!("tg-folders-{}-{index}", std::process::id()));
+            let path =
+                std::env::temp_dir().join(format!("tg-folders-{}-{index}", std::process::id()));
             match fs::create_dir(&path) {
                 Ok(()) => return Ok(Self(path)),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -71,7 +71,10 @@ fn deleting_a_folder_moves_children_up_and_never_removes_files()
         [(3, "Kuartal"), (10, "Faktur")]
     );
     // The file inside the surviving sub-folder is untouched and not re-parented.
-    assert_eq!(titles(&queue.list_children(FIRST, Some(3), 0)?), [(11, "Catatan")]);
+    assert_eq!(
+        titles(&queue.list_children(FIRST, Some(3), 0)?),
+        [(11, "Catatan")]
+    );
     assert_eq!(
         titles(&queue.list_children(FIRST, None, 0)?),
         [(1, "Arsip"), (12, "Di akar")]
@@ -169,8 +172,14 @@ fn moving_a_folder_rejects_cycles_and_foreign_parents() -> Result<(), Box<dyn st
         Err(QueueError::InvalidInput)
     ));
     // Nothing above changed the tree.
-    assert_eq!(titles(&queue.list_children(FIRST, Some(1), 0)?), [(2, "Anak")]);
-    assert_eq!(titles(&queue.list_children(FIRST, Some(2), 0)?), [(3, "Cucu")]);
+    assert_eq!(
+        titles(&queue.list_children(FIRST, Some(1), 0)?),
+        [(2, "Anak")]
+    );
+    assert_eq!(
+        titles(&queue.list_children(FIRST, Some(2), 0)?),
+        [(3, "Cucu")]
+    );
 
     // Moving 3 to the root keeps its child file and lands under no parent.
     queue.move_folder(FIRST, 3, None)?;
@@ -178,7 +187,10 @@ fn moving_a_folder_rejects_cycles_and_foreign_parents() -> Result<(), Box<dyn st
         titles(&queue.list_children(FIRST, None, 0)?),
         [(1, "Akar"), (3, "Cucu"), (4, "Lain")]
     );
-    assert_eq!(titles(&queue.list_children(FIRST, Some(3), 0)?), [(9, "Berkas")]);
+    assert_eq!(
+        titles(&queue.list_children(FIRST, Some(3), 0)?),
+        [(9, "Berkas")]
+    );
 
     // Moving 4 under 1 and then back works; moving to the same parent is a no-op.
     queue.move_folder(FIRST, 4, Some(1))?;
@@ -193,7 +205,10 @@ fn moving_a_folder_rejects_cycles_and_foreign_parents() -> Result<(), Box<dyn st
     // Reopening keeps the moved structure.
     drop(queue);
     let mut queue = Queue::open(&scratch.path().join("folders.db"))?;
-    assert_eq!(titles(&queue.list_children(FIRST, Some(3), 0)?), [(9, "Berkas")]);
+    assert_eq!(
+        titles(&queue.list_children(FIRST, Some(3), 0)?),
+        [(9, "Berkas")]
+    );
     assert!(matches!(
         queue.move_folder(FIRST, 3, Some(3)),
         Err(QueueError::InvalidInput)
@@ -238,8 +253,8 @@ fn renaming_an_entry_keeps_search_and_scope_isolated() -> Result<(), Box<dyn std
 }
 
 #[test]
-fn folder_path_is_root_first_and_refuses_dangling_parents()
--> Result<(), Box<dyn std::error::Error>> {
+fn folder_path_is_root_first_and_refuses_dangling_parents() -> Result<(), Box<dyn std::error::Error>>
+{
     let scratch = Scratch::create()?;
     let path = scratch.path().join("folders.db");
     let mut queue = Queue::open(&path)?;
@@ -310,10 +325,7 @@ fn deleting_a_folder_with_a_dangling_parent_changes_nothing()
         Err(QueueError::CorruptState)
     ));
     // The refusal is a no-op: the row and the indexed file are both still there.
-    assert_eq!(
-        titles(&queue.list_children(FIRST, None, 0)?),
-        [(1, "Akar")]
-    );
+    assert_eq!(titles(&queue.list_children(FIRST, None, 0)?), [(1, "Akar")]);
     assert_eq!(queue.search_titles(FIRST, "berkas")?.len(), 1);
     Ok(())
 }

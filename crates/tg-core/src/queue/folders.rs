@@ -20,11 +20,7 @@ impl Queue {
     /// never deleted, and nothing outside the requested scope is read or written.
     /// A folder whose stored parent is itself is refused as corrupt instead of
     /// guessing a repair. The title index is rebuilt in the same transaction.
-    pub fn delete_folder(
-        &mut self,
-        space: Space,
-        folder: i64,
-    ) -> Result<FolderDelete, QueueError> {
+    pub fn delete_folder(&mut self, space: Space, folder: i64) -> Result<FolderDelete, QueueError> {
         validate_scope(space, folder)?;
         let tx = self
             .db
