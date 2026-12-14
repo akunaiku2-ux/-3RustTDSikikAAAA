@@ -83,3 +83,11 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
 }
+
+// UniFFI's generated Kotlin needs kotlinx-coroutines. The runtime comes from the pinned
+// jar that ci/stage-android-bridge.sh supplies (and verifies by SHA-256), so a second copy
+// pulled in by a library would be a duplicate class. Keep exactly one source.
+configurations.configureEach {
+    exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core")
+    exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core-jvm")
+}

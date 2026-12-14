@@ -73,3 +73,20 @@ for line in text.splitlines():
         "Native", "Structure", "Library", "Callback", "Pointer", "sun", "jna",
     }:
         print(f"::error title=Kotlin reference::{match[1]}:{match[2]} {match[3]}")
+
+# Precise Kotlin errors from our own sources. The compiler prints `e: file:line:col`.
+# Emit them with a short context so a sandbox that cannot download hosted logs can still
+# act on them; only the checked-out source text is shown, and paths are made relative.
+path = re.compile(r"(?:/home/runner/work/[^/]+/[^/]+/|[A-Za-z]:\\\\[^:]+?)")
+lines = [path.sub("", line.rstrip()) for line in text.splitlines()]
+shown = 0
+for index, line in enumerate(lines):
+    if not line.startswith("e: ") or shown >= 8:
+        continue
+    block = [line] + [
+        part for part in lines[index + 1:index + 3]
+        if part.strip() and not part.startswith(("e: ", "*", "> "))
+    ]
+    message = "\n".join(part for part in block if part.strip())
+    print(f"::error title=Kotlin diagnostic {shown + 1}::{message.replace('%', '%25').replace(chr(10), '%0A')}")
+    shown += 1
