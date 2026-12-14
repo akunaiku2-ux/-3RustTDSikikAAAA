@@ -6,9 +6,9 @@ use std::fs;
 use std::io::{self, Cursor, Read};
 use std::num::NonZeroU64;
 use tg_core::{
-    JobState, Manifest, Part, PartStore, Queue, QueueError, RecoveryStep, SnapshotIdle,
-    SnapshotPolicy, SnapshotTick, StoreError, StoreProof, TransferError, UploadPlan, UploadStep,
-    UploadTarget, publish_verified,
+    DownloadError, JobState, Manifest, Part, PartStore, Queue, QueueError, RecoveryStep,
+    SavedDownloadError, SnapshotIdle, SnapshotPolicy, SnapshotTick, StoreError, StoreProof,
+    TransferError, UploadPlan, UploadStep, UploadTarget, publish_verified,
 };
 
 #[derive(Default)]
@@ -321,9 +321,12 @@ fn authoritative_absence_unblocks_only_the_abandoned_ordinal()
 fn corrupted_plan_is_rejected_without_changing_the_job() -> Result<(), Box<dyn std::error::Error>> {
     let scratch = Scratch::create()?;
     let path = scratch.path().join("upload.db");
-    let queue = Queue::open(&path)?;
+    let mut queue = Queue::open(&path)?;
     let plan = UploadPlan::scan(&b"abcdefghij"[..], required(NonZeroU64::new(4))?)?;
     let id = queue.enqueue_upload(FIRST, 1, &plan)?;
+    assert!(queue.claim(1, 1)?.is_some());
+    assert!(queue.claim(2, 1)?.is_none());
+    let mut store = FakeStore::default();
     let other = rusqlite::Connection::open(&path)?;
     let encoded: Vec<u8> =
         other.query_row("SELECT plan_bytes FROM jobs WHERE id=?1", [id], |row| {
@@ -337,12 +340,13 @@ fn corrupted_plan_is_rejected_without_changing_the_job() -> Result<(), Box<dyn s
             rusqlite::params![damaged, id],
         )?;
         assert!(matches!(
-            queue.load_upload_plan(FIRST, id),
-            Err(QueueError::CorruptState)
+            queue.reconcile_saved_upload(FIRST, id, &mut store, || unreachable!()),
+            Err(TransferError::Queue(QueueError::CorruptState))
         ));
     }
     let job = required(queue.get(FIRST, id)?)?;
-    assert_eq!((job.state, job.confirmed_parts), (JobState::Ready, 0));
+    assert_eq!((job.state, job.confirmed_parts), (JobState::NeedsReview, 0));
+    assert_eq!(store.inspected, 0);
     Ok(())
 }
 
@@ -381,6 +385,19 @@ fn version_five_fingerprint_only_job_is_not_given_an_invented_plan()
         queue.upload_step(&lease, &plan, &mut Cursor::new(b"abc"), &mut store, || 1)?,
         UploadStep::PartConfirmed
     );
+    assert!(queue.claim(2, 1)?.is_some());
+    assert!(queue.claim(3, 1)?.is_none());
+    for space in [FIRST, OTHER] {
+        assert!(matches!(
+            queue.reconcile_saved_upload(space, 1, &mut store, || unreachable!()),
+            Err(TransferError::MissingSavedPlan)
+        ));
+    }
+    assert_eq!(store.inspected, 0);
+    assert_eq!(
+        queue.reconcile_upload(FIRST, 1, &plan, &mut store, || 4)?,
+        RecoveryStep::RetrySafe
+    );
     Ok(())
 }
 
@@ -400,7 +417,9 @@ fn private_snapshots_resume_without_the_original_and_keep_scopes_separate()
     let first =
         queue
             .enqueue_snapshot_upload(&root, FIRST, 1, fs::File::open(&source)?, policy, || true)?;
-    queue.enqueue_snapshot_upload(&root, OTHER, 1, fs::File::open(&source)?, policy, || true)?;
+    let second =
+        queue
+            .enqueue_snapshot_upload(&root, OTHER, 1, fs::File::open(&source)?, policy, || true)?;
     fs::remove_file(source)?;
     assert_eq!(fs::read_dir(root.join("1/2"))?.count(), 1);
     assert_eq!(fs::read_dir(root.join("2/2"))?.count(), 1);
@@ -443,6 +462,95 @@ fn private_snapshots_resume_without_the_original_and_keep_scopes_separate()
     assert_eq!(store.parts[&(target, 1)], b"4567");
     assert_eq!(store.parts[&(target, 2)], b"89");
     assert_eq!(required(queue.claim(5, 10)?)?.job().space, OTHER);
+    drop(queue);
+    let queue = Queue::open(&db)?;
+    let stage = scratch.path().join("stage");
+    let destination = scratch.path().join("download");
+    for (space, id) in [(OTHER, first), (OTHER, second)] {
+        assert!(matches!(
+            queue.publish_saved_download::<Cursor<&[u8]>>(
+                space,
+                id,
+                |_, _| unreachable!(),
+                &stage,
+                &destination,
+            ),
+            Err(SavedDownloadError::Unavailable)
+        ));
+    }
+    assert!(!stage.exists());
+    assert!(!destination.exists());
+    let open_part = |requested, ordinal| {
+        assert_eq!(requested, target);
+        store.parts.get(&(requested, ordinal)).map(Cursor::new)
+    };
+    // After one read, cancel before the length probe or another part is opened.
+    struct CancelAfterRead<'a>(&'a Cell<usize>);
+    impl Read for CancelAfterRead<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            assert_eq!(self.0.replace(1), 0);
+            buffer[0] = b'0';
+            Ok(1)
+        }
+    }
+    let reads = Cell::new(0);
+    assert!(matches!(
+        queue.publish_saved_download_cancellable(
+            FIRST,
+            first,
+            |requested, ordinal| {
+                assert_eq!((requested, ordinal), (target, 0));
+                Some(CancelAfterRead(&reads))
+            },
+            &stage,
+            &destination,
+            || reads.get() == 0,
+        ),
+        Err(SavedDownloadError::Download(DownloadError::Cancelled))
+    ));
+    assert_eq!(reads.get(), 1);
+    assert!(!stage.exists());
+    assert!(!destination.exists());
+    queue.publish_saved_download(FIRST, first, open_part, &stage, &destination)?;
+    assert_eq!(fs::read(&destination)?, b"0123456789");
+    assert!(matches!(
+        queue.publish_saved_download(FIRST, first, open_part, &stage, &destination),
+        Err(SavedDownloadError::Download(DownloadError::Io(error)))
+            if error.kind() == io::ErrorKind::AlreadyExists
+    ));
+    assert_eq!(fs::read(&destination)?, b"0123456789");
+    assert!(!stage.exists());
+    let broken_destination = scratch.path().join("broken-download");
+    assert!(matches!(
+        queue.publish_saved_download(
+            FIRST,
+            first,
+            |_, _| Some(Cursor::new(b"XXXX")),
+            &stage,
+            &broken_destination,
+        ),
+        Err(SavedDownloadError::Download(DownloadError::WrongHash))
+    ));
+    assert!(!broken_destination.exists());
+    assert!(!stage.exists());
+    assert_eq!(required(queue.get(FIRST, first)?)?.state, JobState::Done);
+    let fixture = rusqlite::Connection::open(&db)?;
+    fixture.execute("UPDATE jobs SET checkpoint=2 WHERE id=?1", [first])?;
+    let forbidden_read = |_, _| -> Option<Cursor<&[u8]>> { unreachable!() };
+    assert!(matches!(
+        queue.publish_saved_download(FIRST, first, forbidden_read, &stage, &broken_destination),
+        Err(SavedDownloadError::Queue(QueueError::CorruptState))
+    ));
+    fixture.execute(
+        "UPDATE jobs SET checkpoint=3, upload_plan=zeroblob(32) WHERE id=?1",
+        [first],
+    )?;
+    assert!(matches!(
+        queue.publish_saved_download(FIRST, first, forbidden_read, &stage, &broken_destination),
+        Err(SavedDownloadError::Queue(QueueError::CorruptState))
+    ));
+    assert!(!broken_destination.exists());
+    assert!(!stage.exists());
     Ok(())
 }
 
@@ -576,6 +684,10 @@ fn dispatched_snapshot_cannot_be_replayed_or_downgraded_after_checkpoint_error()
     ));
     assert_eq!(store.calls, [0]);
     assert_eq!(required(queue.get(FIRST, id)?)?.confirmed_parts, 0);
+    assert!(matches!(
+        queue.release_snapshot_claim(&lease, 10),
+        Err(QueueError::StaleLease)
+    ));
     let path = required(fs::read_dir(root.join("1/2"))?.next())??.path();
     fs::remove_file(path)?;
     assert!(matches!(
@@ -601,6 +713,92 @@ fn dispatched_snapshot_cannot_be_replayed_or_downgraded_after_checkpoint_error()
         RecoveryStep::PartRecovered
     );
     assert_eq!(required(queue.get(FIRST, id)?)?.confirmed_parts, 1);
+    Ok(())
+}
+
+#[test]
+fn snapshot_tick_cancellation_preserves_checkpoint_and_avoids_store_io()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let db = scratch.path().join("upload.db");
+    let root = scratch.path().join("snapshots");
+    let mut queue = Queue::open(&db)?;
+    let policy = SnapshotPolicy {
+        part_bytes: required(NonZeroU64::new(4))?,
+        max_bytes: 8,
+    };
+    let id = queue.enqueue_snapshot_upload(&root, FIRST, 1, &b"abcdefgh"[..], policy, || true)?;
+    let mut store = FakeStore::default();
+    assert!(matches!(
+        queue.tick_snapshot_cancellable(&root, &mut store, 10, || unreachable!(), || false)?,
+        SnapshotTick::Cancelled
+    ));
+    let first = required(queue.claim(1, 10)?)?;
+    assert_eq!(
+        queue.snapshot_upload_step(&root, &first, &mut store, || 1)?,
+        UploadStep::PartConfirmed
+    );
+    // Stop before opening the snapshot, between verification reads, and just
+    // before the dispatch marker; each stop can be reclaimed immediately.
+    for (now, stop_at) in [(2, 2), (3, 4), (4, 5)] {
+        let mut checks = 0;
+        assert!(matches!(
+            queue.tick_snapshot_cancellable(
+                &root,
+                &mut store,
+                10,
+                || now,
+                || {
+                    checks += 1;
+                    checks < stop_at
+                }
+            )?,
+            SnapshotTick::Attempt {
+                outcome: Err(TransferError::Cancelled),
+                ..
+            }
+        ));
+        let saved = required(queue.get(FIRST, id)?)?;
+        assert_eq!((saved.state, saved.confirmed_parts), (JobState::Ready, 1));
+        assert_eq!(store.calls, [0]);
+    }
+    drop(queue);
+    let mut queue = Queue::open(&db)?;
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 5)?,
+        SnapshotTick::Attempt {
+            outcome: Ok(UploadStep::PartConfirmed),
+            ..
+        }
+    ));
+    let mut checks = 0;
+    assert!(matches!(
+        queue.tick_snapshot_cancellable(
+            &root,
+            &mut store,
+            10,
+            || 6,
+            || {
+                checks += 1;
+                checks < 3
+            }
+        )?,
+        SnapshotTick::Attempt {
+            outcome: Err(TransferError::Cancelled),
+            ..
+        }
+    ));
+    assert!(store.published.is_none());
+    assert_eq!(required(queue.get(FIRST, id)?)?.confirmed_parts, 2);
+    assert!(matches!(
+        queue.tick_snapshot(&root, &mut store, 10, || 7)?,
+        SnapshotTick::Attempt {
+            outcome: Ok(UploadStep::Published),
+            ..
+        }
+    ));
+    assert_eq!(store.calls, [0, 1]);
+    assert_eq!(store.inspected, 0);
     Ok(())
 }
 
@@ -1064,5 +1262,48 @@ fn reference_pages_count_missing_and_nonregular_without_reading_file_bytes()
     );
     assert_eq!(required(queue.get(FIRST, missing)?)?.state, JobState::Ready);
     assert!(not_regular.is_dir());
+    Ok(())
+}
+
+#[test]
+fn part_count_limit_probes_one_byte_and_leaves_no_partial_snapshot()
+-> Result<(), Box<dyn std::error::Error>> {
+    const CAP: usize = 32_768 * 4;
+    let data = vec![42; CAP + 4];
+    let part_bytes = required(NonZeroU64::new(4))?;
+    let exact = UploadPlan::scan(&data[..CAP], part_bytes)?;
+    assert_eq!(exact.manifest().parts().len(), 32_768);
+    let mut source = Cursor::new(&data);
+    assert!(matches!(
+        UploadPlan::scan(&mut source, part_bytes),
+        Err(TransferError::InvalidPlan)
+    ));
+    assert_eq!(source.position(), CAP as u64 + 1);
+    let template = exact.manifest().parts()[0];
+    assert!(matches!(
+        Manifest::v1(vec![template; 32_769], CAP as u64 + 4),
+        Err(tg_core::DownloadError::InvalidManifest)
+    ));
+    let scratch = Scratch::create()?;
+    let queue = Queue::open(&scratch.path().join("queue.db"))?;
+    let root = scratch.path().join("snapshots");
+    source.set_position(0);
+    assert!(matches!(
+        queue.enqueue_snapshot_upload(
+            &root,
+            FIRST,
+            1,
+            &mut source,
+            SnapshotPolicy {
+                part_bytes,
+                max_bytes: u64::MAX,
+            },
+            || true,
+        ),
+        Err(TransferError::Source(error)) if error.kind() == io::ErrorKind::FileTooLarge
+    ));
+    assert_eq!(source.position(), CAP as u64 + 1);
+    assert!(queue.list_jobs(FIRST, 0)?.is_empty());
+    assert_eq!(fs::read_dir(root.join("1/2"))?.count(), 0);
     Ok(())
 }

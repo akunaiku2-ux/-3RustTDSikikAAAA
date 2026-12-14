@@ -21,7 +21,13 @@ fi
 if [[ $MODE == retry-success && $1 == --refresh-dependencies ]]; then
     exit 0
 fi
+if [[ $MODE == rate-limit-success && $(wc -l < "$CALLS") == 2 ]]; then
+    exit 0
+fi
 printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.4.0.\n"
+if [[ $MODE == rate-limit-* ]]; then
+    printf '   > Received status code 429 from server: Too Many Requests\n'
+fi
 exit 1
 SH
 chmod +x "$work/gradle"
@@ -47,6 +53,36 @@ verify unrelated 1 1
 verify retry-success 0 2
 verify retry-still-missing 1 2
 verify retry-compiler 7 2
+cat > "$work/sleep" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$SLEEPS"
+SH
+chmod +x "$work/sleep"
+export SLEEPS="$work/sleeps"
+for mode in rate-limit-success rate-limit-failure; do
+    status=0
+    : > "$CALLS"
+    : > "$SLEEPS"
+    PATH="$work:$PATH" MODE="$mode" bash ci/run-android-gradle.sh "$work/gradle" "$work/$mode.log" \
+        --project-dir android :app:assembleDebug > "$work/$mode.out" || status=$?
+    if [[ "$mode" == rate-limit-success ]]; then
+        test "$status" = 0
+    else
+        test "$status" = 1
+        grep -Fq '::error title=Gradle repository status::HTTP 429' "$work/$mode.out"
+    fi
+    test "$(cat "$SLEEPS")" = 20
+    test "$(wc -l < "$CALLS")" = 2
+    test "$(head -n 1 "$CALLS")" = "$(tail -n 1 "$CALLS")"
+    ! grep -q -- '--refresh-dependencies' "$CALLS"
+done
+status=0
+: > "$CALLS"
+MODE=retry-success bash ci/run-android-gradle.sh "$work/gradle" "$work/offline.log" \
+    --offline --project-dir android :app:assembleDebug > "$work/offline.out" || status=$?
+test "$status" = 1
+test "$(wc -l < "$CALLS")" = 1
+! grep -q -- '--refresh-dependencies' "$CALLS"
 status=0
 : > "$CALLS"
 MODE=retry-success bash ci/run-android-gradle.sh "$work/gradle" "$work/missing/log" \
@@ -57,9 +93,13 @@ cat > "$work/diagnostic.log" <<'LOG'
 * What went wrong:
 > Could not resolve all artifacts for configuration 'classpath'.
    > Could not GET 'https://example.invalid/path?token=fixture-private'. Received status code 502 from server: Bad Gateway
+   > Could not GET 'https://repo.maven.apache.org/maven2/private-fixture?token=fixture-private'. Received status code 429 from server: Too Many Requests
+   > Could not GET 'https://repo.maven.apache.org.example.invalid/private-fixture'. Received status code 403 from server: Forbidden
 * Try:
 LOG
 python3 ci/gradle-diagnostic.py "$work/diagnostic.log" > "$work/diagnostic.out"
 grep -Fq '::error title=Gradle repository status::HTTP 502' "$work/diagnostic.out"
-! grep -Eq 'fixture-private|example[.]invalid' "$work/diagnostic.out"
+grep -Fq '::error title=Gradle repository origin::Maven Central HTTP 429' "$work/diagnostic.out"
+! grep -q '::error title=Gradle repository origin::.*HTTP 403' "$work/diagnostic.out"
+! grep -Eq 'fixture-private|private-fixture|example[.]invalid|repo.maven.apache.org' "$work/diagnostic.out"
 echo 'Gradle retry fixture passed'

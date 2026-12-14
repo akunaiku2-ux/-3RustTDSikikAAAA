@@ -44,6 +44,8 @@ jobs:
           printf 'android=%s\n' "$android" >> "$GITHUB_OUTPUT"
       - name: Test bounded Gradle retry with a fixture executable
         run: bash ci/test-android-gradle-retry.sh
+      - name: Test ARM64 device verifier with fixture commands
+        run: bash ci/test-android-arm64-device-smoke.sh
       - name: Format, lint, test and compile Rust
         run: |
           cargo fmt --all --check
@@ -60,10 +62,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Restore Gradle dependency cache
+        id: gradle-deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/tgcloud-gradle/caches/modules-2/files-2.1
+            ${{ runner.temp }}/tgcloud-gradle/caches/modules-2/metadata-2.*
+          key: tg-gradle-deps-v1-${{ runner.os }}-${{ runner.arch }}-arm64-debug-${{ hashFiles('android/settings.gradle.kts', 'android/app/build.gradle.kts', 'ci/build-android-debug.sh', 'ci/stage-android-bridge.sh') }}
       - name: Cross-compile Rust; build, lint and test Android
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/tgcloud-gradle
         run: time bash ci/build-android-debug.sh
       - name: Verify arm64, ELF and ZIP alignment, size, and debug signing
         run: bash ci/apk-verify.sh android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Save Gradle dependency cache from successful push build
+        if: ${{ github.event_name == 'push' && steps.gradle-deps.outputs.cache-hit != 'true' && steps.gradle-deps.outputs.cache-primary-key != '' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/tgcloud-gradle/caches/modules-2/files-2.1
+            ${{ runner.temp }}/tgcloud-gradle/caches/modules-2/metadata-2.*
+          key: ${{ steps.gradle-deps.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tg-cloud-arm64-v8a-debug

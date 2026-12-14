@@ -1,6 +1,7 @@
 use super::{DONE, Queue, QueueError, READY, REVIEW, RUNNING, change_lease, require_one};
 use crate::transfer::CheckedPart;
 use crate::{Lease, PartStore, Space, StoreError, TransferError, UploadPlan, UploadTarget};
+use rusqlite::types::ValueRef;
 use rusqlite::{OptionalExtension, params};
 use std::io::{Read, Seek, SeekFrom};
 
@@ -47,23 +48,14 @@ impl Queue {
         if space.account <= 0 || space.room <= 0 || id <= 0 {
             return Err(QueueError::InvalidInput);
         }
-        let saved = self
-            .db
+        self.db
             .query_row(
                 "SELECT upload_plan, plan_bytes FROM jobs
                  WHERE id=?1 AND account=?2 AND space=?3 AND plan_bytes IS NOT NULL",
                 params![id, space.account, space.room],
-                |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?)),
+                |row| Ok(decode_saved_plan(row.get_ref(0)?, row.get_ref(1)?)),
             )
-            .optional()?;
-        saved
-            .map(|(digest, bytes)| {
-                let plan = UploadPlan::decode(&bytes)?;
-                if plan.fingerprint() != digest.as_slice() {
-                    return Err(QueueError::CorruptState);
-                }
-                Ok(plan)
-            })
+            .optional()?
             .transpose()
     }
 
@@ -81,7 +73,7 @@ impl Queue {
         if lease.snapshot_key.is_some() {
             return Err(QueueError::InvalidInput.into());
         }
-        self.run_upload_step(lease, plan, source, store, clock)
+        self.run_upload_step(lease, plan, source, store, clock, || true)
     }
 
     pub(super) fn run_upload_step<R: Read + Seek>(
@@ -91,6 +83,7 @@ impl Queue {
         source: &mut R,
         store: &mut impl PartStore,
         clock: impl Fn() -> i64,
+        mut keep_going: impl FnMut() -> bool,
     ) -> Result<UploadStep, TransferError> {
         let job = lease.job();
         self.check_upload(lease, plan, clock())?;
@@ -107,10 +100,18 @@ impl Queue {
         if source.seek(SeekFrom::End(0))? != plan.manifest().bytes() {
             return Err(TransferError::PartMismatch);
         }
-        let Some(part) = parts.get(ordinal).copied() else {
-            if !self.begin_upload_attempt(lease, clock())? {
-                return Ok(UploadStep::Waiting);
-            }
+        let next_part = parts.get(ordinal).copied();
+        if next_part.is_some() {
+            source.seek(SeekFrom::Start(plan.offset(ordinal)))?;
+        }
+        if !keep_going() {
+            self.release_snapshot_claim(lease, clock())?;
+            return Err(TransferError::Cancelled);
+        }
+        if !self.begin_upload_attempt(lease, clock())? {
+            return Ok(UploadStep::Waiting);
+        }
+        let Some(part) = next_part else {
             let result = store.publish(target, plan.manifest());
             return match result {
                 Ok(()) => {
@@ -123,10 +124,6 @@ impl Queue {
                 Err(error) => self.store_error(lease, clock(), error),
             };
         };
-        source.seek(SeekFrom::Start(plan.offset(ordinal)))?;
-        if !self.begin_upload_attempt(lease, clock())? {
-            return Ok(UploadStep::Waiting);
-        }
         let mut checked = CheckedPart::new(source, part);
         match store.put_part(target, ordinal, part, &mut checked) {
             Ok(()) => {
@@ -234,4 +231,22 @@ impl Queue {
             }
         }
     }
+}
+
+/// Borrow the SQLite blobs rather than copying an unchecked payload before decode.
+pub(super) fn decode_saved_plan(
+    digest: ValueRef<'_>,
+    bytes: ValueRef<'_>,
+) -> Result<UploadPlan, QueueError> {
+    let (ValueRef::Blob(digest), ValueRef::Blob(bytes)) = (digest, bytes) else {
+        return Err(QueueError::CorruptState);
+    };
+    if digest.len() != 32 {
+        return Err(QueueError::CorruptState);
+    }
+    let plan = UploadPlan::decode(bytes)?;
+    if plan.fingerprint() != digest {
+        return Err(QueueError::CorruptState);
+    }
+    Ok(plan)
 }

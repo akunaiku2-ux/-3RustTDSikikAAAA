@@ -21,4 +21,5 @@
         <item quantity="one">File readable: %1$d byte. Nothing saved or uploaded.</item>
         <item quantity="other">File readable: %1$d bytes. Nothing saved or uploaded.</item>
     </plurals>
+    <string name="storage_retry">Retry opening storage</string>
 </resources>

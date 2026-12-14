@@ -1,3 +1,4 @@
+mod download;
 mod index;
 mod recovery;
 mod snapshot;
@@ -5,6 +6,7 @@ mod status;
 mod upload;
 mod worker;
 
+pub use download::SavedDownloadError;
 pub use index::{FolderEntry, SearchHit};
 pub use recovery::RecoveryStep;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};

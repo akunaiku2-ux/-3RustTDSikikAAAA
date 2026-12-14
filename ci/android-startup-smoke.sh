@@ -9,6 +9,8 @@ pkg=app.tgcloud.drive
 variant=${2:-debug}
 api=${3:-35}
 report=${4:-android-startup-report.md}
+upgrade=${5:-}
+[[ -z "$upgrade" || ( "$api" == 35 && "$variant" == debug ) ]]
 case "$api" in
     26) port=5556 ;;
     35) port=5554 ;;
@@ -21,8 +23,42 @@ case "$variant" in
 esac
 work=$(mktemp -d)
 serial="emulator-$port"
+avd_name="tg-startup-${work##*.}"
 emulator_pid=
 stage=apk-input
+
+avd_is_owned() {
+    local response name
+    response=$(timeout 5 adb -s "$serial" emu avd name) || return 1
+    name=${response%%$'\n'*}
+    [[ "${name%$'\r'}" == "$avd_name" ]]
+}
+
+assert_offline() {
+    [[ $(timeout 5 adb shell settings get global airplane_mode_on) == 1 ]] || return 1
+    timeout 5 adb shell dumpsys connectivity > "$work/connectivity" || return 1
+    grep -Eq '^[[:space:]]*Active default network: none[[:space:]]*$' "$work/connectivity"
+}
+
+wait_until_offline() {
+    for _ in {1..10}; do
+        if assert_offline; then
+            return 0
+        fi
+        sleep 1
+    done
+    echo '::error title=Offline AVD connectivity::No stable confirmation of airplane mode without a default network'
+    return 1
+}
+
+isolate_modern_avd() {
+    avd_is_owned || return 1
+    timeout 10 adb shell cmd connectivity airplane-mode enable
+    timeout 10 adb shell svc wifi disable
+    timeout 10 adb shell svc data disable
+    wait_until_offline
+}
+
 cleanup() {
     # Do not let teardown hide the assertion that failed. Wait for the emulator to
     # stop writing the AVD before removing its build-runner-only directory.
@@ -33,7 +69,12 @@ cleanup() {
         printf 'Offline AVD checkpoint: `%s` failed with status `%s`.\n' "$stage" "$result" >> "$GITHUB_STEP_SUMMARY"
     fi
     if [[ -n "$emulator_pid" ]]; then
-        timeout 10 adb -s "$serial" emu kill >/dev/null 2>&1 || true
+        # Never send shutdown to a pre-existing device that owns the port.
+        if avd_is_owned 2>/dev/null; then
+            timeout 10 adb -s "$serial" emu kill >/dev/null 2>&1 || true
+        else
+            kill -TERM "$emulator_pid" 2>/dev/null || true
+        fi
         for _ in {1..10}; do
             kill -0 "$emulator_pid" 2>/dev/null || break
             sleep 1
@@ -48,13 +89,40 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'printf "::error title=Android startup smoke::Stage %s failed (line %s, exit %s)\n" "$stage" "$LINENO" "$?"' ERR
+aapt="$ANDROID_HOME/build-tools/37.0.0/aapt2"
+verify_smoke_apk() {
+    local input=$1
+    unzip -Z1 "$input" | awk '/^lib\// && !/\/$/' | sort > "$work/libs"
+    diff -u <(printf '%s\n' lib/x86_64/libjnidispatch.so lib/x86_64/libtg_core.so) "$work/libs"
+    "$aapt" dump badging "$input" > "$work/badging"
+    grep -Fq "package: name='$pkg' " "$work/badging"
+    grep -Fxq 'application-debuggable' "$work/badging"
+    "$aapt" dump permissions "$input" > "$work/permissions"
+    if grep -Fq 'android.permission.INTERNET' "$work/permissions"; then
+        echo 'Startup smoke must use an APK without Internet permission' >&2
+        return 1
+    fi
+}
+
+read_apk_version() {
+    sed -n "s/^package: name='$pkg' versionCode='\([0-9][0-9]*\)'.*/\1/p" "$work/badging"
+}
+
+verify_smoke_apk "$apk"
 apk_sha256=$(sha256sum -- "$apk" | cut -d' ' -f1)
-unzip -Z1 "$apk" | awk '/^lib\// && !/\/$/' | sort > "$work/libs"
-diff -u <(printf '%s\n' lib/x86_64/libjnidispatch.so lib/x86_64/libtg_core.so) "$work/libs"
-"$ANDROID_HOME/build-tools/37.0.0/aapt2" dump permissions "$apk" > "$work/permissions"
-if grep -Fq 'android.permission.INTERNET' "$work/permissions"; then
-    echo 'Startup smoke must use an APK without Internet permission' >&2
-    exit 1
+base_version=$(read_apk_version)
+[[ "$base_version" =~ ^[1-9][0-9]*$ ]]
+replace_apk=$apk
+replace_sha=$apk_sha256
+replace_version=$base_version
+if [[ -n "$upgrade" ]]; then
+    stage=upgrade-apk-input
+    verify_smoke_apk "$upgrade"
+    replace_version=$(read_apk_version)
+    [[ "$replace_version" =~ ^[1-9][0-9]*$ ]]
+    (( replace_version > base_version ))
+    replace_apk=$upgrade
+    replace_sha=$(sha256sum -- "$upgrade" | cut -d' ' -f1)
 fi
 
 stage=emulator-kvm
@@ -67,10 +135,15 @@ stage=emulator-avd
 emulator -accel-check
 export ANDROID_AVD_HOME="$work/avd"
 mkdir "$ANDROID_AVD_HOME"
-echo no | avdmanager create avd --name tg-startup --package "$image" --force
+devices=$(timeout 10 adb devices)
+if grep -Eq "^$serial[[:space:]]" <<< "$devices"; then
+    echo 'Refusing to reuse an AVD port already registered with ADB' >&2
+    exit 1
+fi
+echo no | avdmanager create avd --name "$avd_name" --package "$image"
 
 stage=boot
-emulator -avd tg-startup -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot -accel on \
+emulator -avd "$avd_name" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot -accel on \
     -gpu swiftshader_indirect > "$work/emulator.log" 2>&1 &
 emulator_pid=$!
 export ANDROID_SERIAL="$serial"
@@ -78,6 +151,7 @@ if ! timeout 180 bash -c 'adb wait-for-device && until [[ $(adb shell getprop sy
     tail -30 "$work/emulator.log"
     false
 fi
+avd_is_owned
 test "$(adb shell getprop ro.product.cpu.abi)" = x86_64
 test "$(adb shell getprop ro.build.version.sdk)" = "$api"
 adb shell input keyevent KEYCODE_WAKEUP
@@ -101,25 +175,13 @@ if [[ "$api" == 26 ]]; then
     fi
     # Check the actual default route as well as the setting before installing.
     stage=offline-verify
-    disconnected=false
-    for _ in {1..10}; do
-        if [[ $(timeout 5 adb shell settings get global airplane_mode_on) == 1 ]] &&
-            timeout 5 adb shell dumpsys connectivity > "$work/connectivity" &&
-            grep -Eq '^[[:space:]]*Active default network: none[[:space:]]*$' "$work/connectivity"; then
-            disconnected=true
-            break
-        fi
-        sleep 1
-    done
-    test "$disconnected" = true
+    wait_until_offline
     timeout 5 adb shell input keyevent KEYCODE_HOME
 else
-    adb shell cmd connectivity airplane-mode enable
-    timeout 10 adb shell svc wifi disable
-    timeout 10 adb shell svc data disable
-    test "$(adb shell settings get global airplane_mode_on)" = 1
+    isolate_modern_avd
 fi
 stage=install-offline
+avd_is_owned
 if adb shell pm list packages "$pkg" | grep -Fxq "package:$pkg"; then
     echo 'Expected a fresh emulator without TG Cloud installed' >&2
     exit 1
@@ -137,36 +199,7 @@ check_storage_ui() {
         if timeout 5 adb shell rm -f /data/local/tmp/tg-startup.xml &&
             timeout 10 adb shell uiautomator dump /data/local/tmp/tg-startup.xml >/dev/null &&
             timeout 5 adb shell cat /data/local/tmp/tg-startup.xml > "$work/ui.xml" &&
-            python3 - "$work/ui.xml" "$expected" "$pkg" "$rotation" <<'PY'
-import sys
-import xml.etree.ElementTree as ET
-
-root = ET.parse(sys.argv[1]).getroot()
-mode = sys.argv[2]
-rotation = sys.argv[4]
-if rotation != "any" and root.get("rotation") != rotation:
-    raise SystemExit(1)
-texts = [node.get("text", "") for node in root.iter("node")
-         if node.get("package") == sys.argv[3]]
-ready = ("Local storage ready.", "Penyimpanan lokal siap.")
-unavailable = ("Could not open local storage.", "Penyimpanan lokal tidak dapat dibuka.")
-summary = {
-    "ready": ("Offline queue: no jobs yet.", "Antrean offline: belum ada pekerjaan."),
-    "queued": ("Offline queue: jobs waiting.", "Antrean offline: ada pekerjaan menunggu."),
-    "previously-active": ("Offline queue: a job was last recorded as active.",
-                          "Antrean offline: satu pekerjaan terakhir tercatat aktif."),
-    "review": ("Offline queue: a transfer needs review.", "Antrean offline: transfer perlu ditinjau."),
-}
-if mode == "unavailable":
-    found = any(text.startswith(unavailable) for text in texts) and not any(
-        text.startswith(("Offline queue:", "Antrean offline:")) for text in texts
-    )
-else:
-    found = any(text.startswith(ready) for text in texts) and any(
-        text in summary[mode] for text in texts
-    ) and not any(str(id_) in text for text in texts for id_ in range(83001, 83007))
-raise SystemExit(not found)
-PY
+            python3 ci/android-storage-ui.py "$work/ui.xml" "$expected" "$pkg" "$rotation";
         then
             return 0
         fi
@@ -204,6 +237,29 @@ if [[ "$api" == 26 ]]; then
     } | tee "$report" >> "$GITHUB_STEP_SUMMARY"
     exit 0
 fi
+
+locate_picker_node() {
+    local name=$1
+    local rotation=${2:-any}
+    local attempt
+    for attempt in {1..3}; do
+        if timeout 5 adb shell rm -f /data/local/tmp/tg-picker.xml &&
+            timeout 10 adb shell uiautomator dump /data/local/tmp/tg-picker.xml >/dev/null &&
+            timeout 5 adb shell cat /data/local/tmp/tg-picker.xml > "$work/picker.xml" &&
+            python3 ci/android-picker-node.py "$work/picker.xml" "$name" "$pkg" "$rotation"; then
+            return 0
+        fi
+    done
+    printf 'Fixture control not found: %s\n' "$name" >&2
+    return 1
+}
+
+tap_picker_node() {
+    local coords x y
+    coords=$(locate_picker_node "$1") || return 1
+    read -r x y <<< "$coords"
+    timeout 5 adb shell input tap "$x" "$y"
+}
 
 db_identity() {
     adb shell run-as "$pkg" test -s databases/offline.db
@@ -243,13 +299,21 @@ open_and_check unavailable
 adb shell run-as "$pkg" test -d databases/offline.db
 echo '::notice title=Android startup smoke::Blocked SQLite path reached unavailable without a crash'
 
+stage=retry-while-blocked
+blocked_pid=$(timeout 5 adb shell pidof "$pkg")
+tap_picker_node retry-storage
+check_storage_ui unavailable
+adb shell run-as "$pkg" test -d databases/offline.db
+
 stage=recover-database
-adb shell am force-stop "$pkg"
 adb shell run-as "$pkg" rmdir databases/offline.db
 adb shell run-as "$pkg" mv databases/smoke-backup.db databases/offline.db
-open_and_check ready
+tap_picker_node retry-storage
+check_storage_ui ready
 restored=$(db_identity)
 test "$first" = "$restored"
+test "$blocked_pid" = "$(timeout 5 adb shell pidof "$pkg")"
+echo '::notice title=Android storage retry::Explicit retry reopened the same database without restarting the app'
 
 # Seed only the fresh emulator used by this workflow, while the app is stopped.
 # This fixture is not a production enqueue or repair feature.
@@ -308,29 +372,6 @@ for mode in queued review; do
     open_and_check "$mode"
 done
 echo '::notice title=Android startup smoke::Empty, queued, and review summaries matched private SQLite fixtures'
-
-locate_picker_node() {
-    local name=$1
-    local rotation=${2:-any}
-    local attempt
-    for attempt in {1..3}; do
-        if timeout 5 adb shell rm -f /data/local/tmp/tg-picker.xml &&
-            timeout 10 adb shell uiautomator dump /data/local/tmp/tg-picker.xml >/dev/null &&
-            timeout 5 adb shell cat /data/local/tmp/tg-picker.xml > "$work/picker.xml" &&
-            python3 ci/android-picker-node.py "$work/picker.xml" "$name" "$pkg" "$rotation"; then
-            return 0
-        fi
-    done
-    printf 'Fixture control not found: %s\n' "$name" >&2
-    return 1
-}
-
-tap_picker_node() {
-    local coords x y
-    coords=$(locate_picker_node "$1") || return 1
-    read -r x y <<< "$coords"
-    timeout 5 adb shell input tap "$x" "$y"
-}
 
 pick_fixture() {
     local file=$1
@@ -395,6 +436,73 @@ stage=file-picker-read-only
 test "$before_probe" = "$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
 echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over-limit file, and unchanged offline DB passed'
 
+# Exercise Android's install-in-place path only on this run's disposable AVD.
+# Debug uses a higher versionCode fixture; R8 uses the original APK again.
+stage=offline-replace-network
+# The emulator may have finished provisioning after the initial radio settings.
+# Reassert isolation on our own AVD only, and fail closed if it cannot settle.
+isolate_modern_avd
+assert_installed_version() {
+    timeout 10 adb shell dumpsys package "$pkg" > "$work/installed-package"
+    grep -Eq "^[[:space:]]*versionCode=$1([[:space:]]|$)" "$work/installed-package"
+}
+stage=offline-replace-prepare
+assert_installed_version "$base_version"
+timeout 10 adb shell am force-stop "$pkg"
+timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+before_replace=$(db_identity)
+expected_after_replace=review
+if [[ -n "$upgrade" ]]; then
+    # Use a separate synthetic v8 input on the stopped older-version process's
+    # data path. Do not relaunch it before the package upgrade; both builds use
+    # current source and would otherwise migrate the fixture early.
+    timeout 10 adb shell -T "run-as $pkg tee databases/offline.db" < "$work/legacy-v8.sqlite" >/dev/null
+    expected_after_replace=previously-active
+fi
+before_replace_sha=$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)
+if [[ -n "$upgrade" ]]; then
+    test "$before_replace_sha" = "$(sha256sum < "$work/legacy-v8.sqlite")"
+fi
+
+stage=offline-replace-install
+test "$replace_sha" = "$(sha256sum -- "$replace_apk" | cut -d' ' -f1)"
+timeout 60 adb -s "$serial" install -r "$replace_apk"
+assert_installed_version "$replace_version"
+
+stage=offline-replace-before-launch
+test "$before_replace" = "$(db_identity)"
+timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db > "$work/after-replace-before-launch.sqlite"
+test "$before_replace_sha" = "$(sha256sum < "$work/after-replace-before-launch.sqlite")"
+if [[ -n "$upgrade" ]]; then
+    python3 ci/android-v8-fixture.py verify-v8 "$work/after-replace-before-launch.sqlite"
+fi
+
+stage=offline-replace-launch
+wait_until_offline
+open_and_check "$expected_after_replace"
+locate_picker_node hint >/dev/null
+timeout 10 adb shell am force-stop "$pkg"
+test "$before_replace" = "$(db_identity)"
+timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+if [[ -n "$upgrade" ]]; then
+    stage=offline-upgrade-verify-v9
+    timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db > "$work/after-upgrade-v9.sqlite"
+    python3 ci/android-v8-fixture.py verify "$work/after-upgrade-v9.sqlite"
+    # A second launch must reuse the same file and must not rerun the migration.
+    open_and_check previously-active
+    timeout 10 adb shell am force-stop "$pkg"
+    test "$before_replace" = "$(db_identity)"
+    timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+    test "$(sha256sum < "$work/after-upgrade-v9.sqlite")" = \
+        "$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
+    echo '::notice title=Android upgrade migration::v8 retained before first launch; v9 preserved legacy job, checkpoint, lease and cooldown on reopen'
+else
+    test "$before_replace_sha" = "$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
+fi
+printf '::notice title=Android replace install::Version %s to %s installed in place; private SQLite retained\n' \
+    "$base_version" "$replace_version"
+
 {
     echo '# F4 Android startup smoke'
     printf -- '- Run: %s/%s/actions/runs/%s\n- Commit: `%s`\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
@@ -404,10 +512,17 @@ echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over
         echo '- R8 code minification and resource shrinking on the test-only variant; not a release APK.'
     fi
     echo '- Ready state seen on first launch and after force-stop; app-private SQLite header and file reuse verified.'
-    echo '- A directory blocking the database path produced an unavailable state; restoring the original file returned to ready.'
+    echo '- A blocked path remained unavailable on retry. Retrying after restoring the file returned to ready with the same database and app process.'
     echo '- Migrated synthetic v8 SQLite to v9 and reopened: the prior job, checkpoint, lease and cooldown were preserved; no dispatch guard was added.'
     echo '- Queue overview check: empty, queued, review priority, and hidden fixture identifiers.'
     echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
     echo '- Rotation: fresh Activity UI, restored review summary, picker cancellation and repeat selection in the same process and database.'
-    echo '- Does not verify ARM64, physical devices, release signing or Telegram.'
+    printf -- '- Installed in place without uninstalling (versionCode `%s` to `%s`, replacement SHA-256 `%s`). SQLite identity and bytes retained before first launch; transient picker result reset.\n' \
+        "$base_version" "$replace_version" "$replace_sha"
+    if [[ -n "$upgrade" ]]; then
+        echo '- After APK upgrade the synthetic v8 database migrated to v9 in place, preserving legacy job, plan, checkpoint, lease and cooldown; reopened unchanged.'
+    else
+        echo '- Same-version replacement retained the SQLite bytes and review summary after launch.'
+    fi
+    echo '- Only same-source CI APKs and synthetic SQLite are covered; not historical APKs, ARM64, physical devices, release signing or Telegram.'
 } | tee "$report" >> "$GITHUB_STEP_SUMMARY"

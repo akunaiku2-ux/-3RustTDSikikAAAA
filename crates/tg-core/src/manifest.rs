@@ -5,6 +5,7 @@ use std::path::Path;
 
 /// Reserved headroom below the provisional 2 GB remote object ceiling.
 pub const DEFAULT_PART_BYTES: u64 = 1_900_000_000;
+pub(crate) const MAX_PARTS: usize = 32_768;
 pub(crate) const BUFFER_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +26,8 @@ pub enum DownloadError {
     MissingPart,
     WrongLength,
     WrongHash,
+    /// Cancellation was observed before publication.
+    Cancelled,
     Io(io::Error),
     /// The verified destination was linked, but syncing its directory failed.
     /// Do not delete or overwrite it on retry; its persistence is unconfirmed.
@@ -38,6 +41,7 @@ impl std::fmt::Display for DownloadError {
             Self::MissingPart => "missing part",
             Self::WrongLength => "part length differs from manifest",
             Self::WrongHash => "part checksum differs from manifest",
+            Self::Cancelled => "download cancelled before publication",
             Self::Io(_) => "download I/O failed",
             Self::PublishedNotSynced(_) => "verified download linked but directory sync failed",
         };
@@ -62,6 +66,9 @@ impl From<io::Error> for DownloadError {
 
 impl Manifest {
     pub fn v1(parts: Vec<Part>, bytes: u64) -> Result<Self, DownloadError> {
+        if parts.len() > MAX_PARTS {
+            return Err(DownloadError::InvalidManifest);
+        }
         let sum = parts.iter().try_fold(0_u64, |sum, part| {
             if part.bytes == 0 || part.bytes > DEFAULT_PART_BYTES {
                 return None;
@@ -93,7 +100,21 @@ pub fn publish_verified<R: Read>(
     stage: &Path,
     destination: &Path,
 ) -> Result<(), DownloadError> {
-    publish_verified_with_sync(manifest, open_part, stage, destination, |dir| {
+    publish_verified_cancellable(manifest, open_part, stage, destination, || true)
+}
+
+/// Like [`publish_verified`], with cooperative cancellation. Return `false` from
+/// `keep_going` to stop before linking the destination. Checks occur before opening
+/// staging, between part reads, and before publication; they cannot interrupt a
+/// blocking operation. Once linked, the destination is kept and its directory is synced.
+pub fn publish_verified_cancellable<R: Read>(
+    manifest: &Manifest,
+    open_part: impl FnMut(usize) -> Option<R>,
+    stage: &Path,
+    destination: &Path,
+    keep_going: impl FnMut() -> bool,
+) -> Result<(), DownloadError> {
+    publish_verified_with_sync(manifest, open_part, stage, destination, keep_going, |dir| {
         fs::File::open(dir)?.sync_all()
     })
 }
@@ -103,8 +124,10 @@ fn publish_verified_with_sync<R: Read>(
     mut open_part: impl FnMut(usize) -> Option<R>,
     stage: &Path,
     destination: &Path,
+    mut keep_going: impl FnMut() -> bool,
     sync_directory: impl FnOnce(&Path) -> io::Result<()>,
 ) -> Result<(), DownloadError> {
+    check_cancel(&mut keep_going)?;
     let parent = destination
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -117,7 +140,8 @@ fn publish_verified_with_sync<R: Read>(
         options.mode(0o600);
     }
     let file = options.open(stage)?;
-    let result = assemble(manifest, &mut open_part, file).and_then(|()| {
+    let result = assemble(manifest, &mut open_part, file, &mut keep_going).and_then(|()| {
+        check_cancel(&mut keep_going)?;
         fs::hard_link(stage, destination)?;
         sync_directory(parent).map_err(DownloadError::PublishedNotSynced)
     });
@@ -127,17 +151,28 @@ fn publish_verified_with_sync<R: Read>(
     result
 }
 
+fn check_cancel(keep_going: &mut impl FnMut() -> bool) -> Result<(), DownloadError> {
+    if keep_going() {
+        Ok(())
+    } else {
+        Err(DownloadError::Cancelled)
+    }
+}
+
 fn assemble<R: Read>(
     manifest: &Manifest,
     open_part: &mut impl FnMut(usize) -> Option<R>,
     mut file: fs::File,
+    keep_going: &mut impl FnMut() -> bool,
 ) -> Result<(), DownloadError> {
     let mut buffer = vec![0; BUFFER_BYTES];
     for (ordinal, part) in manifest.parts.iter().enumerate() {
+        check_cancel(keep_going)?;
         let source = open_part(ordinal).ok_or(DownloadError::MissingPart)?;
         let mut bounded = source.take(part.bytes);
         let mut hasher = Sha256::new();
         while bounded.limit() != 0 {
+            check_cancel(keep_going)?;
             let count = bounded.read(&mut buffer)?;
             if count == 0 {
                 return Err(DownloadError::WrongLength);
@@ -145,6 +180,7 @@ fn assemble<R: Read>(
             hasher.update(&buffer[..count]);
             file.write_all(&buffer[..count])?;
         }
+        check_cancel(keep_going)?;
         if bounded.into_inner().read(&mut buffer[..1])? != 0 {
             return Err(DownloadError::WrongLength);
         }
@@ -153,6 +189,7 @@ fn assemble<R: Read>(
             return Err(DownloadError::WrongHash);
         }
     }
+    check_cancel(keep_going)?;
     file.sync_all()?;
     Ok(())
 }
@@ -186,12 +223,18 @@ mod tests {
             payload.len() as u64,
         )?;
         let source = |_| Some(Cursor::new(payload));
-        let result =
-            publish_verified_with_sync(&manifest, source, &stage, &destination, |parent| {
+        let result = publish_verified_with_sync(
+            &manifest,
+            source,
+            &stage,
+            &destination,
+            || true,
+            |parent| {
                 assert_eq!(parent, cleanup.0);
                 assert_eq!(fs::read(&destination)?, payload);
                 Err(io::Error::other("injected directory sync failure"))
-            });
+            },
+        );
         assert!(matches!(result, Err(DownloadError::PublishedNotSynced(_))));
         assert!(!stage.exists());
         assert!(matches!(

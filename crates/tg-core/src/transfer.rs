@@ -1,12 +1,10 @@
 mod encoding;
 
-use crate::manifest::BUFFER_BYTES;
+use crate::manifest::{BUFFER_BYTES, MAX_PARTS};
 use crate::{DEFAULT_PART_BYTES, Manifest, Part, QueueError, Space};
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};
 use std::num::NonZeroU64;
-
-const MAX_PARTS: usize = 32_768;
 
 #[derive(Debug)]
 pub struct UploadPlan {
@@ -73,8 +71,11 @@ pub enum TransferError {
     Queue(QueueError),
     Source(io::Error),
     InvalidPlan,
+    MissingSavedPlan,
     PlanChanged,
     PartMismatch,
+    /// A snapshot step was stopped before dispatch and released its guarded claim.
+    Cancelled,
     StoreUncertain,
 }
 
@@ -84,8 +85,10 @@ impl std::fmt::Display for TransferError {
             Self::Queue(_) => "queue operation failed",
             Self::Source(_) => "upload source I/O failed",
             Self::InvalidPlan => "invalid upload plan",
+            Self::MissingSavedPlan => "no saved upload plan for this job in the selected scope",
             Self::PlanChanged => "upload plan does not match the queued job",
             Self::PartMismatch => "upload content or consumption differs from its plan",
+            Self::Cancelled => "snapshot step cancelled before store dispatch",
             Self::StoreUncertain => "store outcome needs reconciliation",
         };
         f.write_str(message)
@@ -124,6 +127,13 @@ impl UploadPlan {
         let mut buffer = vec![0; BUFFER_BYTES];
         let mut total = 0_u64;
         loop {
+            if parts.len() == MAX_PARTS {
+                // Only probe for EOF; never read or hash another full part.
+                if source.read(&mut buffer[..1])? == 0 {
+                    break;
+                }
+                return Err(TransferError::InvalidPlan);
+            }
             let mut slice = source.by_ref().take(part_bytes.get());
             let mut hash = Sha256::new();
             let mut bytes = 0_u64;
@@ -137,9 +147,6 @@ impl UploadPlan {
             }
             if bytes == 0 {
                 break;
-            }
-            if parts.len() == MAX_PARTS {
-                return Err(TransferError::InvalidPlan);
             }
             let sha256: [u8; 32] = hash.finalize().into();
             total = total.checked_add(bytes).ok_or(TransferError::InvalidPlan)?;

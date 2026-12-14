@@ -6,6 +6,10 @@ val buildAbi = providers.environmentVariable("TG_ANDROID_TEST_ABI").orElse("arm6
 require(buildAbi == "arm64-v8a" || buildAbi == "x86_64")
 val minifiedSmoke = providers.environmentVariable("TG_ANDROID_MINIFIED_SMOKE").orElse("0").get()
 require(minifiedSmoke == "0" || (minifiedSmoke == "1" && buildAbi == "x86_64"))
+val upgradeSmoke = providers.gradleProperty("tgSmokeVersionBump").isPresent
+require(!upgradeSmoke || (buildAbi == "x86_64" && minifiedSmoke == "0")) {
+    "Version bump is allowed only for the x86_64 debug upgrade fixture"
+}
 
 android {
     namespace = "app.tgcloud.drive"
@@ -16,7 +20,7 @@ android {
         applicationId = "app.tgcloud.drive"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
+        versionCode = if (upgradeSmoke) 2 else 1
         versionName = "0.1.0-offline"
         ndk.abiFilters.add(buildAbi)
     }

@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 path, mode, package, *rotation = sys.argv[1:]
 selectors = {
     "airplane": ("settings", {"Airplane mode", "Mode pesawat"}),
+    "retry-storage": ("app", {"Retry opening storage", "Coba buka penyimpanan lagi"}),
     "pick": ("app", {"Check a local file", "Periksa file lokal"}),
     "hint": ("app", {"Read-only check up to 16 MiB. Nothing is saved or uploaded.",
                       "Pemeriksaan baca-saja hingga 16 MiB. Tidak ada yang disimpan atau diunggah."}),

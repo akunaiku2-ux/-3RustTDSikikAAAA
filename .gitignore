@@ -12,3 +12,6 @@
 /spikes/f2/*/target/
 /spikes/net-ffi/*/target/
 /spikes/offline-policy/*/target/
+
+# Local Python helper caches
+__pycache__/

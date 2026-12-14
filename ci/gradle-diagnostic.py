@@ -17,6 +17,25 @@ for line in [line.strip() for line in section.splitlines() if line.strip()][:5]:
 # Surface transport classifications without the repository URL or raw exception.
 for code in sorted(set(re.findall(r"(?:status code|status)\s+([45]\d\d)\b", section, re.I))):
     print(f"::error title=Gradle repository status::HTTP {code}")
+# Only map exact known HTTPS hosts on HTTP failure lines to fixed labels.
+# Never emit a URL, path, query string, unrecognized host or userinfo.
+known_repositories = {
+    "repo.maven.apache.org": "Maven Central",
+    "repo1.maven.org": "Maven Central",
+    "dl.google.com": "Google Maven",
+    "maven.google.com": "Google Maven",
+    "plugins.gradle.org": "Gradle Plugin Portal",
+}
+failures = set()
+for line in section.splitlines():
+    status = re.search(r"(?:status code|status)\s+([45]\d\d)\b", line, re.I)
+    if not status:
+        continue
+    for host in re.findall(r"https://([A-Za-z0-9.-]+)(?=/)", line):
+        if host.lower() in known_repositories:
+            failures.add((known_repositories[host.lower()], status[1]))
+for repository, code in sorted(failures):
+    print(f"::error title=Gradle repository origin::{repository} HTTP {code}")
 for marker, detail in (
     (r"read timed out|connect timed out|connection timed out", "repository timeout"),
     (r"unknownhostexception|unknown host|temporary failure in name resolution", "repository DNS failure"),

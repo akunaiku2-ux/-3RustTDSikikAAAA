@@ -12,6 +12,22 @@ pub enum RecoveryStep {
 }
 
 impl Queue {
+    /// Explicitly reconcile a scoped job using the verified plan persisted in SQLite.
+    /// No snapshot path or source bytes are needed. A missing plan (including a
+    /// legacy fingerprint-only job) never triggers store inspection or replay.
+    pub fn reconcile_saved_upload(
+        &mut self,
+        space: Space,
+        id: i64,
+        store: &mut impl PartStore,
+        clock: impl Fn() -> i64,
+    ) -> Result<RecoveryStep, TransferError> {
+        let plan = self
+            .load_upload_plan(space, id)?
+            .ok_or(TransferError::MissingSavedPlan)?;
+        self.reconcile_upload(space, id, &plan, store, clock)
+    }
+
     /// Reconcile the one operation that could have reached the store after the last
     /// checkpoint. Never retry based on a timeout, a partial lookup, or a mismatch.
     pub fn reconcile_upload(

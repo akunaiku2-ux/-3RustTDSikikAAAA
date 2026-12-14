@@ -29,19 +29,30 @@ class MainActivity : Activity() {
     private val main = Executor { task -> check(mainHandler.post(task)) }.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + main)
 
+    private lateinit var storageNotice: TextView
+    private lateinit var queueSummary: TextView
+    private lateinit var retryStorageButton: Button
+    private var openingStorage = false
+
     private lateinit var pickerButton: Button
     private lateinit var probeStatus: TextView
     private var pickerPending = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val notice = TextView(this).apply {
+        storageNotice = TextView(this).apply {
             gravity = Gravity.CENTER
-            setText(R.string.storage_opening)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        val queueSummary = TextView(this).apply {
+        queueSummary = TextView(this).apply {
             gravity = Gravity.CENTER
             visibility = View.GONE
+        }
+        retryStorageButton = Button(this).apply {
+            setText(R.string.storage_retry)
+            setAllCaps(false)
+            visibility = View.GONE
+            setOnClickListener { refreshStorage() }
         }
         pickerPending = savedInstanceState?.getBoolean(PICKER_PENDING) == true
         pickerButton = Button(this).apply {
@@ -60,9 +71,13 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(inset, inset, inset, inset)
-            addView(notice)
+            addView(storageNotice)
             addView(queueSummary, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = inset })
+            addView(retryStorageButton, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = inset })
             addView(pickerButton, LinearLayout.LayoutParams(
@@ -75,6 +90,15 @@ class MainActivity : Activity() {
             isFillViewport = true
             addView(panel)
         })
+        refreshStorage()
+    }
+
+    private fun refreshStorage() {
+        if (openingStorage) return
+        openingStorage = true
+        retryStorageButton.visibility = View.GONE
+        queueSummary.visibility = View.GONE
+        storageNotice.setText(R.string.storage_opening)
         scope.launch {
             val summary = when (withContext(Dispatchers.IO) { openStorage() }) {
                 LocalStorageStatus.READY_EMPTY -> R.string.queue_empty
@@ -85,10 +109,12 @@ class MainActivity : Activity() {
                 LocalStorageStatus.READY_COMPLETED -> R.string.queue_completed
                 LocalStorageStatus.UNAVAILABLE -> null
             }
+            openingStorage = false
             if (summary == null) {
-                notice.setText(R.string.storage_unavailable)
+                storageNotice.setText(R.string.storage_unavailable)
+                retryStorageButton.visibility = View.VISIBLE
             } else {
-                notice.setText(R.string.storage_ready)
+                storageNotice.setText(R.string.storage_ready)
                 queueSummary.setText(summary)
                 queueSummary.visibility = View.VISIBLE
             }
