@@ -3,7 +3,12 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['spikes/offline-policy/**']
+    paths:
+      - 'spikes/offline-policy/cooldown/**'
+      - 'spikes/offline-policy/torrent/**'
+      - 'spikes/offline-policy/run.sh'
+      - 'spikes/f2/measure-elf.sh'
+      - 'rust-toolchain.toml'
 
 permissions:
   contents: read
@@ -41,24 +46,5 @@ jobs:
             spike-report.md
             spike-Cargo.lock
             elf-layout.txt
-          if-no-files-found: error
-          retention-days: 14
-
-  libtorrent:
-    name: Probe libtorrent metadata
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: time bash spikes/offline-policy/libtorrent/run.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: f2-libtorrent
-          path: |
-            spike-report.md
-            elf-layout.txt
-            source-pins.txt
           if-no-files-found: error
           retention-days: 14

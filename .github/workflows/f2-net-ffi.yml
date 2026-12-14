@@ -3,7 +3,11 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['spikes/net-ffi/http/**', 'spikes/net-ffi/run.sh']
+    paths:
+      - 'spikes/net-ffi/http/**'
+      - 'spikes/net-ffi/run.sh'
+      - 'spikes/f2/measure-elf.sh'
+      - 'rust-toolchain.toml'
 
 permissions:
   contents: read

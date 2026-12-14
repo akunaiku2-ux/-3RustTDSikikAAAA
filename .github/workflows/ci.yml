@@ -7,7 +7,15 @@ on:
     paths:
       - 'android/**'
       - 'crates/**'
-      - 'ci/**'
+      - 'ci/android-arm64-device-smoke.sh'
+      - 'ci/apk-max-bytes.txt'
+      - 'ci/apk-verify.sh'
+      - 'ci/build-android-debug.sh'
+      - 'ci/gradle-diagnostic.py'
+      - 'ci/run-android-gradle.sh'
+      - 'ci/stage-android-bridge.sh'
+      - 'ci/test-android-arm64-device-smoke.sh'
+      - 'ci/test-android-gradle-retry.sh'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
@@ -45,7 +53,11 @@ jobs:
           android=true
           if [[ "$EVENT" == pull_request && -n "$BASE" ]] && git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
             status=0
-            git diff --quiet "$BASE" HEAD -- android crates ci Cargo.toml Cargo.lock rust-toolchain.toml .github/workflows/ci.yml || status=$?
+            git diff --quiet "$BASE" HEAD -- android crates \
+              ci/android-arm64-device-smoke.sh ci/apk-max-bytes.txt ci/apk-verify.sh ci/build-android-debug.sh \
+              ci/gradle-diagnostic.py ci/run-android-gradle.sh ci/stage-android-bridge.sh \
+              ci/test-android-arm64-device-smoke.sh ci/test-android-gradle-retry.sh \
+              Cargo.toml Cargo.lock rust-toolchain.toml .github/workflows/ci.yml || status=$?
             case "$status" in
               0) android=false ;;
               1) ;;
