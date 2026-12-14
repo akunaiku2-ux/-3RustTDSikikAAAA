@@ -7,7 +7,7 @@ startup smoke 49275757666](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/act
 dua job `x86-64-smoke` (debug dan minified/R8). Artefak: `tg-cloud-ui-screens-debug`,
 `tg-cloud-ui-screens-minifiedSmoke`, `f4-android-startup-report-api26-debug`,
 `f4-android-startup-report-api35-debug`, `f4-android-startup-report-api35-minifiedSmoke`.
-Detail per commit ada di `STATUS.md`.
+CI `49278239779` dan ARM64 `49278244254` juga **success** pada kode yang sama; detail di `STATUS.md`.
 
 Tingkat:
 - **[CI-HOST]** tes Rust termasuk `Queue::counts` (dua agregat terindeks + decode `plan_bytes`).

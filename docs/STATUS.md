@@ -6,7 +6,8 @@
   - Anotasi run membuktikan: layar siap + ringkasan antrean, fixture SQLite privat (kosong/terkirim/menunggu/sumber terblokir/perlu tinjauan), v8→v9 tanpa kehilangan job, skema tak dikenal tanpa retry, jalur DB terblokir → tidak tersedia tanpa crash, retry eksplisit membuka DB yang sama tanpa restart, landscape melayout ulang dengan data antrean tidak berubah, pemasangan ulang 1→1 di tempat, R8 mapping mempertahankan titik masuk UniFFI.
   - Tangkapan layar (`home.png`, `drawer.png`, `home-night.png`, `home-landscape.png`) ada di dalam artefak `tg-cloud-ui-screens-*`; isinya belum ditinjau secara visual dan artefak tidak dapat diunduh dari sandbox ini. Review parity visual pengguna tetap pekerjaan terbuka.
   - Ini **emulator x86_64**, bukan perangkat ARM64 fisik.
-- [HASIL-CI] Run CI dan ARM64 pada SHA `3e7a7ac` didispatch ulang dan hasilnya dicatat di bawah setelah selesai.
+- [HASIL-CI] Ketiga workflow **success** untuk kode `3e7a7ac`:
+  [CI 49278239779](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49278239779) (verify, android-debug, report; APK arm64-v8a lolos verifikasi ABI/ELF 16 KiB/zipalign/apksigner/anggaran 14,7 MB dari 35 MB, 10 berkas dex), [ARM64 Linux host 49278244254](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49278244254) (host aarch64, bukan Android), dan [F4 Android startup smoke 49275757666](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49275757666).
 - [KEPUTUSAN] Cermin Maven Central (init script) menggantikan percobaan retry berulang; lihat `DECISION_LOG.md`. Alasan: 429 Maven Central pada runner bersama GitHub, bukan cacat kode.
 - [BATAS] Belum ada login Telegram, upload/download, streaming, torrent, atau Sinkron Folder. UI menampilkan status "Telegram nonaktif" secara jujur.
 
