@@ -1,0 +1,35 @@
+name: F2 TDLib native probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'spikes/f2/build-tdlib.sh'
+      - 'spikes/f2/measure-elf.sh'
+      - 'spikes/f2/tdjson-offline.c'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tdlib:
+    name: Probe TDLib native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: time bash spikes/f2/build-tdlib.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: f2-tdjson
+          path: |
+            spike-report.md
+            elf-layout.txt
+          if-no-files-found: error
+          retention-days: 14

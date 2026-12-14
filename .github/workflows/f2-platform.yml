@@ -3,7 +3,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['spikes/platform/**']
+    paths:
+      - 'spikes/platform/**'
+      - 'android/settings.gradle.kts'
+      - 'ci/gradle-diagnostic.py'
 
 permissions:
   contents: read

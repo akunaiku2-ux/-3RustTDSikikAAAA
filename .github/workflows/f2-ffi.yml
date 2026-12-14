@@ -3,7 +3,13 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['spikes/net-ffi/ffi/**', 'spikes/net-ffi/android-probe/**']
+    paths:
+      - 'spikes/net-ffi/ffi/**'
+      - 'spikes/net-ffi/android-probe/**'
+      - 'spikes/f2/measure-elf.sh'
+      - 'android/settings.gradle.kts'
+      - 'ci/gradle-diagnostic.py'
+      - 'rust-toolchain.toml'
 
 permissions:
   contents: read

@@ -2,6 +2,24 @@ name: CI
 on:
   push:
     branches: [main]
+    # Keep in sync with the PR git diff below. Unrelated main pushes must not
+    # cancel a run that is still verifying the Android APK.
+    paths:
+      - 'android/**'
+      - 'crates/**'
+      - 'ci/android-arm64-device-smoke.sh'
+      - 'ci/apk-max-bytes.txt'
+      - 'ci/apk-verify.sh'
+      - 'ci/build-android-debug.sh'
+      - 'ci/gradle-diagnostic.py'
+      - 'ci/run-android-gradle.sh'
+      - 'ci/stage-android-bridge.sh'
+      - 'ci/test-android-arm64-device-smoke.sh'
+      - 'ci/test-android-gradle-retry.sh'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/ci.yml'
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -23,18 +41,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          # The synthetic PR merge commit and its parents are sufficient.
+          fetch-depth: 2
       - name: Check Android build inputs
         id: paths
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           android=true
-          if [[ "$EVENT" != workflow_dispatch ]] && git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+          if [[ "$EVENT" == pull_request && -n "$BASE" ]] && git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
             status=0
-            git diff --quiet "$BASE" HEAD -- android crates ci Cargo.toml Cargo.lock rust-toolchain.toml .github/workflows/ci.yml || status=$?
+            git diff --quiet "$BASE" HEAD -- android crates \
+              ci/android-arm64-device-smoke.sh ci/apk-max-bytes.txt ci/apk-verify.sh ci/build-android-debug.sh \
+              ci/gradle-diagnostic.py ci/run-android-gradle.sh ci/stage-android-bridge.sh \
+              ci/test-android-arm64-device-smoke.sh ci/test-android-gradle-retry.sh \
+              Cargo.toml Cargo.lock rust-toolchain.toml .github/workflows/ci.yml || status=$?
             case "$status" in
               0) android=false ;;
               1) ;;
