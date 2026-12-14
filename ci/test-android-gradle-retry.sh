@@ -17,6 +17,9 @@ fi
 if [[ ( $MODE == silent-rate-limit || $MODE == compose-plugin ) && $(wc -l < "$CALLS") == 2 ]]; then
     exit 0
 fi
+if [[ $MODE == server-503 && $(wc -l < "$CALLS") == 2 ]]; then
+    exit 0
+fi
 if [[ $MODE == unrelated ]]; then
     printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not find example:unrelated:2.4.0.\n"
     exit 1
@@ -37,6 +40,9 @@ else
 fi
 if [[ $MODE == rate-limit-* ]]; then
     printf '   > Received status code 429 from server: Too Many Requests\n'
+fi
+if [[ $MODE == server-503 ]]; then
+    printf "   > Could not download animation-core.aar (androidx.compose.animation:animation-core-android:1.12.1)\n      > Received status code 503 from server: Service Unavailable\n"
 fi
 exit 1
 SH
@@ -74,13 +80,13 @@ printf '%s\n' "$*" >> "$SLEEPS"
 SH
 chmod +x "$work/sleep"
 export SLEEPS="$work/sleeps"
-for mode in rate-limit-success rate-limit-failure; do
+for mode in rate-limit-success rate-limit-failure server-503; do
     status=0
     : > "$CALLS"
     : > "$SLEEPS"
     PATH="$work:$PATH" MODE="$mode" bash ci/run-android-gradle.sh "$work/gradle" "$work/$mode.log" \
         --project-dir android :app:assembleDebug > "$work/$mode.out" || status=$?
-    if [[ "$mode" == rate-limit-success ]]; then
+    if [[ "$mode" == rate-limit-success || "$mode" == server-503 ]]; then
         test "$status" = 0
     else
         # A retried 429 that persists is reported as "re-run me", never as a test failure.

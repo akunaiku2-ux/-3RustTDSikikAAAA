@@ -5,7 +5,29 @@ from pathlib import Path
 
 text = Path(sys.argv[1]).read_text(errors="replace")
 section = text.partition("* What went wrong:")[2].partition("\n* ")[0]
-for line in [line.strip() for line in section.splitlines() if line.strip()][:5]:
+def sanitize(raw):
+    raw = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+    raw = re.sub(r"(?:https?://|/)[^\s\])'\"]+", "[location]", raw)
+    raw = re.sub(r"[A-Za-z0-9_+=-]{24,}", "[redacted]", raw)
+    if re.search(r"token|password|secret|credential|authorization", raw, re.I):
+        return None
+    return re.sub(r"[^-a-zA-Z0-9 _.,:;()\[\]'=+<>]", "?", raw)
+
+
+# The first lines name the failed task; the deepest cause is at the end of the chain, so
+# emit both and let the run summary show which network call or artifact failed.
+section_lines = [line.strip() for line in section.splitlines() if line.strip()]
+picked = section_lines[:5]
+if len(section_lines) > 5:
+    picked += ["..."] + section_lines[-3:]
+for raw in picked:
+    if raw == "...":
+        print("::notice title=Gradle summary::cause chain continues")
+        continue
+    line = sanitize(raw)
+    if line is None:
+        continue
+    print(f"::error title=Gradle summary::{line[:240]}")
     line = re.sub(r"\x1b\[[0-9;]*m", "", line)
     line = re.sub(r"(?:https?://|/)[^\s\])'\"]+", "[location]", line)
     line = re.sub(r"[A-Za-z0-9_+=-]{24,}", "[redacted]", line)

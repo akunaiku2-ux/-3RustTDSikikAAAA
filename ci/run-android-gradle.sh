@@ -64,8 +64,10 @@ if [[ "$online" == true && "$first_status" == 1 ]] &&
             silent_resolution_failure=true
         fi
     fi
-    if grep -Fq "Could not resolve all" "$log" &&
-        grep -Eiq 'status( code)?[[:space:]]+429([^0-9]|$)' "$log"; then
+    # A 429 or a 5xx while downloading a dependency is the repository failing, not the
+    # code: a 503 from Google Maven on a Compose AAR is the same class of noise.
+    if grep -Eq 'Could not (resolve|download|GET)' "$log" &&
+        grep -Eiq 'status( code)?[[:space:]]+(429|5[0-9]{2})([^0-9]|$)' "$log"; then
         rate_limited=true
     fi
 fi
@@ -74,7 +76,7 @@ fi
 if [[ "$classpath_failure" == true || "$rate_limited" == true ]]; then
     retry_args=("$@")
     if [[ $silent_resolution_failure == true ]] ||
-        grep -Eiq 'status( code)?[[:space:]]+429([^0-9]|$)' "$log"; then
+        grep -Eiq 'status( code)?[[:space:]]+(429|5[0-9]{2})([^0-9]|$)' "$log"; then
         echo '::warning title=Gradle dependency resolution::Dependency resolution was rate-limited; waiting 20 seconds before one retry without refreshing metadata'
         sleep 20
     else
@@ -88,7 +90,7 @@ if [[ "$classpath_failure" == true || "$rate_limited" == true ]]; then
     fi
     if [[ "$final_status" != 74 ]]; then
         python3 ci/gradle-diagnostic.py "$log.retry"
-        if grep -Eiq 'status( code)?[[:space:]]+429([^0-9]|$)' "$log.retry" ||
+        if grep -Eiq 'status( code)?[[:space:]]+(429|5[0-9]{2})([^0-9]|$)' "$log.retry" ||
             [[ $silent_resolution_failure == true ]]; then
             printf '::warning title=Gradle repository::still rate-limited after the single retry; this run did not build\n'
             printf '::notice title=Gradle repository::dependency resolution is infrastructure, not a code failure; re-run this job\n'
