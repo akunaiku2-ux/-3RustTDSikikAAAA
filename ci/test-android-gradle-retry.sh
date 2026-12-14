@@ -21,6 +21,13 @@ if [[ $MODE == embeddable ]]; then
     printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.0.\n"
     exit 1
 fi
+if [[ $MODE == plugin-missing ]]; then
+    if [[ $1 == --refresh-dependencies ]]; then
+        exit 0
+    fi
+    printf "* What went wrong:\nPlugin [id: 'org.jetbrains.kotlin.plugin.compose', version: '2.4.21', apply: false] was not found in any of the following sources:\n- Plugin Repositories (could not resolve plugin artifact)\n"
+    exit 1
+fi
 if [[ $MODE == unrelated ]]; then
     printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve example:unrelated:2.4.0.\n"
     exit 1
@@ -61,6 +68,7 @@ verify retry-success 0 2
 verify retry-still-missing 1 2
 verify retry-compiler 7 2
 verify embeddable 0 2
+verify plugin-missing 0 2
 cat > "$work/sleep" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$SLEEPS"

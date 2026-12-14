@@ -45,20 +45,30 @@ rate_limited() {
     grep -Eiq 'status( code)?[[:space:]]+429([^0-9]|$)' "$1"
 }
 
+retryable_failure() {
+    if classpath_failure "$1" && { kotlin_classpath_artifact "$1" || rate_limited "$1"; }; then
+        return 0
+    fi
+    # A Kotlin plugin marker that fails to resolve is a transient lookup
+    # problem in practice; retry it once with refreshed metadata.
+    grep -Fq "was not found in any of the following sources" "$1" &&
+        grep -Eq 'org[.]jetbrains[.]kotlin' "$1" &&
+        ! grep -Eq '(^e:|Execution failed for task)' "$1"
+}
+
 if run_gradle "$log" "$@"; then
     exit 0
 else
     first_status=$?
 fi
 
-if [[ "$online" == true && "$first_status" == 1 ]] && classpath_failure "$log" &&
-    { kotlin_classpath_artifact "$log" || rate_limited "$log"; }; then
+if [[ "$online" == true && "$first_status" == 1 ]] && retryable_failure "$log"; then
     retry_args=("$@")
     if rate_limited "$log"; then
         echo '::warning title=Gradle dependency resolution::Buildscript classpath resolution was rate-limited; waiting 20 seconds before one retry without refreshing metadata'
         sleep 20
     else
-        echo '::warning title=Gradle dependency resolution::Kotlin buildscript classpath could not resolve; retrying once with refreshed metadata'
+        echo '::warning title=Gradle dependency resolution::Kotlin plugin classpath could not resolve; retrying once with refreshed metadata'
         retry_args=(--refresh-dependencies "$@")
     fi
     if run_gradle "$log.retry" "${retry_args[@]}"; then
