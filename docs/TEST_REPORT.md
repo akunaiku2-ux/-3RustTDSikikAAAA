@@ -2,8 +2,11 @@
 
 ## Bukti terbaru
 
-[HASIL-CI] Kode perubahan diuji di `700ae4ca94ce0c3c03dd602df688a6acd554420e`; full CI terakhir lulus pada `74b6eec8d7a4cfaa09187ed8c5580db7e29e1fce`. Tindak lanjut dokumentasi di branch (`94859e7fc97c0bdce30edc90cccd0322ad024e99`) tidak mengubah kode aplikasi.
-- [CI PR 49224238821](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49224238821) **success**: Rust format/Clippy/tes/build; build Android arm64-v8a; lint dan tes Android; pemeriksaan ABI, alignment, ukuran serta signing debug. Artefak `tg-cloud-arm64-v8a-debug` dan `ci-report`. APK debug bukan rilis dan tidak boleh dipakai untuk pembaruan instalasi bertanda tangan lain.
+[HASIL-CI] Perubahan hitungan antrean diuji pada head `27c764a66d57c66d5416012f60fc5c6314293142`.
+- [CI PR 49227994359](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49227994359) **success**: Rust fmt/Clippy/tes/build, build dan lint/tes Android arm64-v8a, pemeriksaan APK/debug signing. Artefak `tg-cloud-arm64-v8a-debug` dan `ci-report`.
+- [F4 smoke 49227994313](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49227994313) **success** pada AVD x86_64 API 26 dan 35, debug dan R8 `minifiedSmoke`; UI fixture mengecek status count antrean serta redaksi ID. Tidak menguji Android ARM64 fisik atau transfer nyata.
+- [Linux ARM64 host 49227994435](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49227994435) **success** untuk Rust native; bukan runtime Android.
+- APK debug bukan rilis dan tidak boleh dipakai untuk pembaruan instalasi bertanda tangan lain. Commit sebelumnya `700ae4ca94ce0c3c03dd602df688a6acd554420e` juga tercatat hijau pada CI 49224238821, F4 49224238824, dan host ARM64 49224238805.
 - [F4 smoke 49224238824](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49224238824) **success**: startup/reopen API 26 x86_64; API 35 x86_64 mencakup fixture ringkasan antrean, SAF read-only, rotasi, SQLite, pemasangan ulang/pembaruan sintetis; varian minified/R8 juga lulus. Laporan: `f4-android-startup-report-api26-debug`, `f4-android-startup-report-api35-debug`, `f4-android-startup-report-api35-minifiedSmoke`.
 - [Linux ARM64 host 49224238805](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49224238805) **success** pada `aarch64-unknown-linux-gnu`. Ini bukan eksekusi Android ARM64.
 - [BELUM DIVERIFIKASI DI PERANGKAT] instalasi/run pada ponsel ARM64 fisik, login, upload/download Telegram, pemulihan job transfer nyata, RAM, baterai, cold start perangkat, streaming, dan ketahanan jangka panjang.
