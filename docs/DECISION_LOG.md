@@ -24,3 +24,4 @@
 - 2026-12-14 — Hilangkan `expect` pada cleanup snapshot privat: hard-link memakai path lokal yang telah divalidasi dan cleanup mengembalikan error bertipe bila guard sudah dilepas; uji mengunci bahwa menghapus nama staging tidak menghapus inode yang dipublikasikan.
 - 2026-12-14 — Tidak ada screenshot Telegram dari pengguna pada sesi ini; lanjutkan memakai token/hipotesis terdokumentasi tanpa klaim parity dan tandai review visual pengguna sebagai pekerjaan terbuka.
 - 2026-12-14 — Pembacaan part dan rentang mengulang `Interrupted` dengan memeriksa pembatalan pada setiap percobaan; error I/O lain tetap gagal, dan I/O yang sedang terblokir tetap tidak bisa diinterupsi.
+- 2026-12-14 — Tambah pagination pencarian lokal berdasarkan object ID tanpa mengubah perilaku API halaman pertama atau skema; cursor terikat secara kontraktual pada scope dan query yang sama, bukan snapshot.
