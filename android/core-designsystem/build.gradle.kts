@@ -1,5 +1,5 @@
 plugins {
-    id("com.android.library") version "9.5.3"
+    id("com.android.library")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
