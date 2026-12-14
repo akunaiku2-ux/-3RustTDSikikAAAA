@@ -106,7 +106,11 @@ impl Queue {
         file.sync_all()?;
         drop(file);
         check_cancel(&mut keep_going)?;
-        fs::hard_link(&stage, &target)?;
+        let staged = cleanup
+            .0
+            .as_deref()
+            .ok_or(io::Error::other("staging path already unlinked"))?;
+        fs::hard_link(staged, &target)?;
         cleanup.unlink()?;
         // Commit the file name and its directory ancestry before publishing the
         // SQLite reference. On failure, retain the linked file, not a reference.
