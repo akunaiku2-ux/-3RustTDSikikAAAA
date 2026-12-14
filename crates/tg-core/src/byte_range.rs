@@ -1,4 +1,4 @@
-use crate::manifest::{BUFFER_BYTES, check_cancel, verify_part_into};
+use crate::manifest::{BUFFER_BYTES, check_cancel, read_cancellable, verify_part_into};
 use crate::{DownloadError, Manifest};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
@@ -112,8 +112,7 @@ impl ByteSelection<'_> {
             source.seek(SeekFrom::Start(slice.offset))?;
             let mut selected = source.take(slice.bytes);
             while selected.limit() != 0 {
-                check_cancel(&mut keep_going)?;
-                let count = selected.read(&mut buffer)?;
+                let count = read_cancellable(&mut selected, &mut buffer, &mut keep_going)?;
                 if count == 0 {
                     return Err(DownloadError::WrongLength);
                 }

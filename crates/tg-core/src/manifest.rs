@@ -160,6 +160,21 @@ pub(crate) fn check_cancel(keep_going: &mut impl FnMut() -> bool) -> Result<(), 
     }
 }
 
+// An interrupted syscall is retryable, but every retry must observe cancellation.
+pub(crate) fn read_cancellable(
+    reader: &mut impl Read,
+    buffer: &mut [u8],
+    keep_going: &mut impl FnMut() -> bool,
+) -> Result<usize, DownloadError> {
+    loop {
+        check_cancel(keep_going)?;
+        match reader.read(buffer) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => return Ok(result?),
+        }
+    }
+}
+
 fn assemble<R: Read>(
     manifest: &Manifest,
     open_part: &mut impl FnMut(usize) -> Option<R>,
@@ -189,16 +204,14 @@ pub(crate) fn verify_part_into(
     let mut bounded = source.take(part.bytes);
     let mut hasher = Sha256::new();
     while bounded.limit() != 0 {
-        check_cancel(keep_going)?;
-        let count = bounded.read(buffer)?;
+        let count = read_cancellable(&mut bounded, buffer, keep_going)?;
         if count == 0 {
             return Err(DownloadError::WrongLength);
         }
         hasher.update(&buffer[..count]);
         sink.write_all(&buffer[..count])?;
     }
-    check_cancel(keep_going)?;
-    if bounded.into_inner().read(&mut buffer[..1])? != 0 {
+    if read_cancellable(&mut bounded.into_inner(), &mut buffer[..1], keep_going)? != 0 {
         return Err(DownloadError::WrongLength);
     }
     let actual: [u8; 32] = hasher.finalize().into();

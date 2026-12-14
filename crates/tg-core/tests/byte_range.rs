@@ -209,3 +209,55 @@ fn cancelling_writer_stops_before_opening_next_part() -> Result<(), Box<dyn std:
     assert!(!active.get());
     Ok(())
 }
+
+#[test]
+fn copy_retries_interrupted_reads_and_still_observes_cancellation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::cell::Cell;
+    use std::io::{self, Cursor, Read, Seek, SeekFrom};
+    use tg_core::DownloadError;
+
+    struct InterruptOnce<'a> {
+        input: Cursor<&'static [u8]>,
+        seen: &'a Cell<u8>,
+    }
+    impl Read for InterruptOnce<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let flag = 1 << self.input.position();
+            if self.seen.get() & flag == 0 {
+                self.seen.set(self.seen.get() | flag);
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            self.input.read(buf)
+        }
+    }
+    impl Seek for InterruptOnce<'_> {
+        fn seek(&mut self, from: SeekFrom) -> io::Result<u64> {
+            self.input.seek(from)
+        }
+    }
+
+    let manifest = payload_manifest(&[b"abcd"])?;
+    let range = manifest.select_bytes(Some("bytes=2-3"))?;
+    let seen = Cell::new(0);
+    let open = |_| {
+        Some(InterruptOnce {
+            input: Cursor::new(b"abcd"),
+            seen: &seen,
+        })
+    };
+    let mut output = Vec::new();
+    range.copy_verified(open, &mut output, || true)?;
+    // Verification read, exact-length EOF check, and the second (slice) read.
+    assert_eq!(seen.get(), 0b10101);
+    assert_eq!(output, b"cd");
+
+    seen.set(0);
+    output.clear();
+    assert!(matches!(
+        range.copy_verified(open, &mut output, || seen.get() == 0),
+        Err(DownloadError::Cancelled)
+    ));
+    assert!(output.is_empty());
+    Ok(())
+}
