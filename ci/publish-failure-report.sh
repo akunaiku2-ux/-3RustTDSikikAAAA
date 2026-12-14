@@ -16,7 +16,7 @@ limit=30
 
 # Keep diagnostics, drop progress spam, then redact anything token-like.
 sanitize() {
-    grep -a -E '^([A-Za-z0-9_./-]+\.[A-Za-z0-9]+:[0-9]+:[0-9]+|error|warning|note|help|test .* FAILED|\.\.\.| +[0-9]* *[|^]| *= )' || true
+    grep -a -E '^([A-Za-z0-9_./-]+\.[A-Za-z0-9]+:[0-9]+:[0-9]+|\s*[0-9]*\s*\|.*|error|warning|note|help|test .* FAILED|\.\.\.| *= )' || true
 }
 
 redact() {
