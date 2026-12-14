@@ -106,7 +106,11 @@ impl Queue {
         file.sync_all()?;
         drop(file);
         check_cancel(&mut keep_going)?;
-        fs::hard_link(cleanup.path(), &target)?;
+        let staged = cleanup
+            .0
+            .as_deref()
+            .ok_or(io::Error::other("staging path already unlinked"))?;
+        fs::hard_link(staged, &target)?;
         cleanup.unlink()?;
         // Commit the file name and its directory ancestry before publishing the
         // SQLite reference. On failure, retain the linked file, not a reference.
@@ -397,13 +401,15 @@ fn sync_snapshot_directories(
 struct RemovePartial(Option<PathBuf>);
 
 impl RemovePartial {
-    fn path(&self) -> &Path {
-        self.0.as_deref().expect("staging path already unlinked")
-    }
-
     fn unlink(mut self) -> io::Result<()> {
-        fs::remove_file(self.path())?;
-        self.0 = None;
+        let path = self
+            .0
+            .take()
+            .ok_or_else(|| io::Error::other("staging path already unlinked"))?;
+        if let Err(error) = fs::remove_file(&path) {
+            self.0 = Some(path);
+            return Err(error);
+        }
         Ok(())
     }
 }
@@ -461,6 +467,35 @@ impl<R: Read, F: FnMut() -> bool> Read for StagingReader<'_, R, F> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removing_staging_name_preserves_the_published_snapshot() -> io::Result<()> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "tg-cloud-snapshot-cleanup-{}-{timestamp}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+        ));
+        fs::create_dir(&directory)?;
+        let stage = directory.join("part.partial");
+        let published = directory.join("part");
+        fs::write(&stage, b"verified snapshot")?;
+        fs::hard_link(&stage, &published)?;
+
+        RemovePartial(Some(stage.clone())).unlink()?;
+
+        assert!(!stage.exists());
+        assert_eq!(fs::read(&published)?, b"verified snapshot");
+        fs::remove_file(published)?;
+        fs::remove_dir(directory)
+    }
 
     #[test]
     fn directory_sync_is_bottom_up_and_stops_at_first_failure() -> io::Result<()> {

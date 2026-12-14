@@ -1,7 +1,12 @@
-# Keterbatasan
+# Keterbatasan yang diketahui
 
-- F0 mencakup skeleton saja; belum ada login, transfer, bot, indeks, sinkronisasi, streaming, torrent, enkripsi atau UI Compose.
-- APK debug bootstrap tersedia; belum ada APK rilis atau pengujian perangkat. Ukuran hasil CI tercatat di `PERFORMANCE.md`. Perangkat 32-bit tidak termasuk target; Android minimum API 26.
-- Lihat `STATUS.md` untuk hasil build aktual. Potensi pembatasan akses channel dan akun ada di `COMPLIANCE.md`.
-- F1 tidak membuktikan limits aktual provider atau stabilitas referensi di perangkat. Jangan menganggap angka konfigurasi upstream sebagai izin untuk menguji akun produksi; lihat `rea/SYNTHESIS.md`.
-- Probe F2 memberi bukti host/lintas-target, bukan runtime Android, sesi MTProto, atau izin distribusi. Streaming fixture belum menguji Media3 dan disconnect. Torrent produk tetap nonaktif sampai transfer, kuota dan pembatalan dibuktikan.
+- [HASIL-CI] Sampai commit dasar `e3612de5d370847de3769667d9622ee569f44eb9`, CI [run 49222307782](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49222307782) **success**: Rust host verify dan build APK debug ARM64, termasuk verifikasi paket. Artefak `tg-cloud-arm64-v8a-debug` adalah build debug dan **TIDAK UNTUK PEMBARUAN**. Ini bukan release.
+- [BELUM DIVERIFIKASI DI PERANGKAT] Runtime APK arm64-v8a pada perangkat Android ARM64 fisik. Smoke emulator yang didokumentasikan adalah x86_64; build lintas-target/paket ARM64 bukan bukti eksekusi ARM64.
+- Aplikasi saat ini menyediakan kesiapan SQLite privat, ringkasan antrean offline, retry pembukaan storage, dan pemeriksaan baca-saja dokumen lokal yang dipilih (dibatasi 16 MiB). Pemilih tersebut tidak menyimpan salinan, membuat antrean, mengunggah, atau mengunduh.
+- Belum ada login Telegram, adapter jaringan MTProto, pool bot, transfer Telegram nyata, UI Jetpack Compose produk, alur ruang penyimpanan lengkap, streaming/Media3, backup, sinkronisasi folder, torrent, atau enkripsi produk. Jangan menganggap fungsi inti yang masih ada di Rust sudah tersedia melalui UI atau jembatan Android.
+- Belum ada APK release bertanda tangan pengguna, GitHub Release, checksum rilis, SBOM, atau attestation. Lihat `SIGNING_SETUP.md` sebelum rilis; keystore dan rahasia tidak boleh dimasukkan ke Git.
+- G-F3/G-F4 belum ditutup: tes Rust dan build Android tidak membuktikan login/upload kecil berhasil bagi pengguna. Kepatuhan penggunaan akun dan channel belum disimpulkan sebagai izin transfer; lihat `COMPLIANCE.md`.
+- Nilai ukuran/biaya F2 adalah pengukuran probe tertentu, bukan angka APK rilis, RAM atau baterai. Batas performa perangkat, cold start, jank, perilaku layanan foreground, streaming, dan ketahanan 24 jam **[BELUM DIVERIFIKASI DI PERANGKAT]**.
+- F1 menginventarisasi enam repo pada pin yang dicatat di `rea/COVERAGE.md`; seluruh histori issue/PR, semua cabang kode, ukuran/laju Telegram aktual, serta keamanan kriptografi independen tidak diaudit. Rangkuman kode upstream bukan klaim bahwa aplikasi ini kompatibel.
+- Tidak ada tangkapan layar pengguna yang tersedia pada sesi ini; `design/PARITY.md` tetap mencatat layar sebagai belum diverifikasi. Tidak ada klaim parity visual dengan Telegram.
+- Perangkat 32-bit tidak didukung; minimum Android API 26. Pengujian SDK/ABI emulator x86_64 hanya untuk validasi tertentu dan tidak boleh dirilis.

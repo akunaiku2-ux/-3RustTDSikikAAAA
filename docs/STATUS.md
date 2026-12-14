@@ -1,4 +1,16 @@
-# Status — 2026-12-13
+# Status — 2026-12-14
+
+## Posisi terbaru
+
+**Fase aktif: F4 (integrasi Android offline); G-F3 dan G-F4 tetap terbuka.** Branch `arena/c999fab2-3rusttdsikikaaaa`; PR [#20](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/20) terbuka, belum digabung. Tidak ada issue terbuka saat pemeriksaan.
+
+[HASIL-CI] SHA `700ae4ca94ce0c3c03dd602df688a6acd554420e`: [CI PR run 49223242622](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49223242622) **success** (`verify`, `android-debug`, `report`; artefak `tg-cloud-arm64-v8a-debug`, `ci-report`); [F4 emulator run 49223242621](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49223242621) **success** (API 26 dan 35 x86_64, debug dan R8 `minifiedSmoke`; laporan `f4-android-startup-report-*`); [Linux ARM64 host run 49223242719](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49223242719) **success**. Ada juga dispatch manual dengan SHA yang sama: [CI 49223253330](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49223253330), [startup 49223259124](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49223259124), [ARM64 host 49223256137](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49223256137), semuanya **success**.
+
+Perubahan terbaru menghilangkan `expect` produksi pada cleanup staging snapshot; uji regresi membuktikan unlink staging mempertahankan file hard-link yang telah dipublikasikan. Percobaan awal `ac93d42` gagal pada tiga workflow dengan exit 101; kode saat itu memindahkan path staging ke guard lalu mencoba memakainya lagi. Path kini dipinjam melalui guard. Log mentah run awal tidak dapat diunduh dari sandbox (endpoint artefak eksternal mengembalikan EOF); detail yang tersedia hanya anotasi status. Jangan menafsirkan ini sebagai bukti kegagalan atau keberhasilan fitur transfer nyata.
+
+**Belum ditutup:** tidak ada login Telegram, upload/download melalui Android, adapter MTProto, pengujian akun, instalasi APK pada perangkat ARM64 fisik, release bertanda tangan pengguna, maupun parity Compose. Uji emulator x86_64 dan cross-build ARM64 bukan pengganti uji perangkat nyata. Langkah berikut: selesaikan penutupan F3 offline yang dapat dipanggil aplikasi; baru lanjut UI Compose produk dan transfer sesuai batas kepatuhan.
+
+## Riwayat fase dan gerbang sebelumnya
 
 **G-F0 lulus di CI; G-F1 lulus untuk keluaran riset awal.** [HASIL-CI] Commit `7c52b90f51c67cec5785cdeae04dac4fd3b7118f`, [run push 49072519081](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072519081) dan [run PR 49072522360](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072522360), keduanya **success**. Artefak: `tg-cloud-arm64-v8a-debug` dan `ci-report`. Build Rust host/lintas-target, Gradle lint/tes terkonfigurasi, ABI, ELF/ZIP 16 KiB, ukuran, dan tanda tangan debug lulus; APK skeleton belum dipasang pada perangkat. Tidak ada tag yang dipush atau aset rilis.
 
