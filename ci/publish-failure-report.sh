@@ -36,8 +36,14 @@ git -C "$work" init --quiet --initial-branch="$branch"
 git -C "$work" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
 git -C "$work" config user.name 'github-actions[bot]'
 git -C "$work" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-if git -C "$work" fetch --quiet --depth=1 origin "$branch"; then
+git -C "$work" config core.hooksPath /dev/null
+# Machine-local excludes file so `/tmp` in a diagnostic never lands in the report.
+printf 'tmp/\n' > "$work/.git/info/exclude"
+if git -C "$work" fetch --quiet --depth=1 origin "$branch" 2>/dev/null; then
     git -C "$work" reset --quiet --hard FETCH_HEAD
+    echo "Base: existing ${branch} at $(git -C "$work" rev-parse --short=7 HEAD)"
+else
+    echo "Base: no ${branch} yet; starting a fresh one"
 fi
 mkdir -p "$work/reports"
 git -C "$work" commit --quiet --allow-empty --message 'ci: initialize feedback reports'
