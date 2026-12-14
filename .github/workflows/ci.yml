@@ -256,6 +256,39 @@ jobs:
           git push origin HEAD:arena/456481c0-3rusttdsikikaaaa
           echo '- Committed `cargo fmt` output.' >> "$GITHUB_STEP_SUMMARY"
 
+  diag-channel:
+    # Temporary probe: which failure channels are readable from an external client.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Emit a notice and push a marker
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          echo '::notice title=Probe::notice channel works'
+          work=$(mktemp -d)
+          git -C "$work" init --quiet --initial-branch=ci-feedback
+          git -C "$work" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -C "$work" config user.name 'github-actions[bot]'
+          git -C "$work" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git -C "$work" fetch --quiet --depth=1 origin ci-feedback 2>/dev/null; then
+            git -C "$work" reset --quiet --hard FETCH_HEAD
+          fi
+          mkdir -p "$work/reports"
+          printf 'probe %s\n' "$GITHUB_RUN_ID" > "$work/reports/probe-${GITHUB_RUN_ID}.txt"
+          git -C "$work" add -A
+          git -C "$work" commit --quiet --allow-empty -m "ci: probe ${GITHUB_RUN_ID}"
+          if git -C "$work" push --quiet "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:ci-feedback; then
+            echo '::notice title=Probe::push worked'
+          else
+            echo '::notice title=Probe::push failed'
+          fi
+
   report:
     if: always() && !cancelled()
     needs: [verify, android-debug]
