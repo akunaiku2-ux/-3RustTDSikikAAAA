@@ -72,7 +72,10 @@ fn deleting_a_folder_moves_children_up_and_never_removes_files()
     );
     // The file inside the surviving sub-folder is untouched and not re-parented.
     assert_eq!(titles(&queue.list_children(FIRST, Some(3), 0)?), [(11, "Catatan")]);
-    assert_eq!(titles(&queue.list_children(FIRST, None, 0)?), [(1, "Arsip")]);
+    assert_eq!(
+        titles(&queue.list_children(FIRST, None, 0)?),
+        [(1, "Arsip"), (12, "Di akar")]
+    );
     // Other accounts keep their own folder with the same object ID.
     assert!(queue.list_children(OTHER, Some(1), 0)?.is_empty());
     // The deleted folder title left the search index; files stay searchable.
