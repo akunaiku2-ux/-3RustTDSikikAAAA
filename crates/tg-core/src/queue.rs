@@ -3,6 +3,7 @@ mod index;
 mod recovery;
 mod snapshot;
 mod status;
+mod tree;
 mod upload;
 mod worker;
 
@@ -12,6 +13,7 @@ pub use recovery::RecoveryStep;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 pub use snapshot::{SnapshotAudit, SnapshotPolicy, SnapshotReferencePage};
 pub use status::QueueOverview;
+pub use tree::TreePrune;
 use std::path::Path;
 use std::sync::Arc;
 pub use upload::UploadStep;

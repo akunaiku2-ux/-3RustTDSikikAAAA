@@ -458,3 +458,74 @@ fn migrating_v8_keeps_active_snapshot_claim_conservative() -> Result<(), Box<dyn
     assert_eq!(required(queue.get(FIRST, 1)?)?.state, JobState::NeedsReview);
     Ok(())
 }
+
+#[test]
+fn empty_nested_folders_are_pruned_without_touching_files_or_roots()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("prune.db");
+    let mut queue = Queue::open(&path)?;
+    queue.create_folder(FIRST, 1, None, "Berkas")?;
+    queue.create_folder(FIRST, 2, Some(1), "Laporan")?;
+    queue.create_folder(FIRST, 3, Some(2), "Tahun dua ribu")?;
+    queue.create_folder(FIRST, 4, None, "Kosong di akar")?;
+    queue.index_title(FIRST, 5, "Stok")?;
+    queue.move_file(FIRST, 5, Some(2))?;
+    queue.create_folder(OTHER, 6, None, "Akun lain")?;
+
+    // The file keeps folder 2 alive, so only the empty innermost folder 3 goes.
+    let pruned = queue.prune_empty_folders(FIRST)?;
+    assert_eq!(pruned.folders_removed, 1);
+    assert_eq!(pruned.inconsistent_folders, 0);
+    assert_eq!(queue.list_children(FIRST, Some(1), 0)?.len(), 1);
+    assert_eq!(queue.search_titles(FIRST, "laporan")?.len(), 1);
+    assert!(queue.search_titles(FIRST, "tahun")?.is_empty());
+    assert_eq!(queue.search_titles(FIRST, "stok")?.len(), 1);
+
+    // Empty root folders stay; a second prune has nothing left to remove.
+    assert_eq!(queue.prune_empty_folders(FIRST)?.folders_removed, 0);
+    assert_eq!(queue.list_children(FIRST, None, 0)?.len(), 2);
+    assert_eq!(queue.list_children(OTHER, None, 0)?.len(), 1);
+
+    // Once the last file leaves folder 2, that nested folder is pruned too.
+    queue.move_file(FIRST, 5, None)?;
+    assert_eq!(queue.prune_empty_folders(FIRST)?.folders_removed, 1);
+    drop(queue);
+
+    let mut queue = Queue::open(&path)?;
+    assert_eq!(queue.list_children(FIRST, None, 0)?.len(), 3);
+    assert!(queue.list_children(FIRST, Some(1), 0)?.is_empty());
+    assert!(queue.search_titles(FIRST, "laporan")?.is_empty());
+    assert_eq!(queue.prune_empty_folders(FIRST)?.folders_removed, 0);
+    Ok(())
+}
+
+#[test]
+fn prune_keeps_orphaned_folders_and_reports_them() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("orphan.db");
+    let mut queue = Queue::open(&path)?;
+    queue.create_folder(FIRST, 1, None, "Induk")?;
+    queue.create_folder(FIRST, 2, Some(1), "Anak")?;
+    drop(queue);
+
+    // A damaged parent reference can only exist if a row was written outside the
+    // folder API; this prunes it from candidates instead of guessing a repair.
+    let db = rusqlite::Connection::open(&path)?;
+    db.execute(
+        "INSERT INTO entries (account, space, object, title, parent, is_folder)
+         VALUES (1, 2, 3, 'Yatim', 99, 1)",
+        [],
+    )?;
+    db.close()
+        .map_err(|(_, error)| Box::<dyn std::error::Error>::from(error))?;
+
+    let mut queue = Queue::open(&path)?;
+    let pruned = queue.prune_empty_folders(FIRST)?;
+    assert_eq!(pruned.folders_removed, 1);
+    assert_eq!(pruned.inconsistent_folders, 1);
+    let root = queue.list_children(FIRST, None, 0)?;
+    assert_eq!(root.len(), 1);
+    assert!(queue.list_children(FIRST, Some(1), 0)?.is_empty());
+    Ok(())
+}

@@ -2,6 +2,9 @@
 
 ## Posisi terbaru
 
+**Sesi saat ini:** branch `arena/456481c0-3rusttdsikikaaaa` dari `a3278c4a279f373f0f53b0b024c44b8f5f77a23f`. Irisan berikutnya adalah operasi pohon folder yang aman: `Queue::prune_empty_folders` menghapus folder **bersarang** yang kosong (terdalam dulu) dalam satu transaksi, hanya untuk folder yang terjangkau dari akar, tidak pernah menghapus/memindahkan file, dan melaporkan folder yatim/siklus/lintas-scope sebagai `inconsistent_folders`. Ini prasyarat untuk aksi hapus folder di UI; belum ada pemanggil Android. Bukti CI untuk perubahan ini menyusul di bawah setelah run selesai.
+
+
 **Fase aktif: F4 (integrasi Android offline); G-F3 dan G-F4 tetap terbuka.** Branch `arena/c999fab2-3rusttdsikikaaaa`. PR [#20](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/pull/20) digabung pemilik repo pada `c0d6a7558564c784d69059ec0b7e0a787b6dd234` (head `74b6eec`); commit `94859e7` adalah tindak lanjut dokumentasi saja. Tidak ada issue terbuka saat pemeriksaan.
 
 [HASIL-CI] SHA kode teruji `700ae4ca94ce0c3c03dd602df688a6acd554420e` dan docs head `74b6eec8d7a4cfaa09187ed8c5580db7e29e1fce`: [CI PR run 49224238821](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49224238821) **success** (`verify`, `android-debug`, `report`; artefak `tg-cloud-arm64-v8a-debug`, `ci-report`); [F4 emulator run 49224238824](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49224238824) **success** (API 26 dan 35 x86_64, debug dan R8 `minifiedSmoke`; laporan `f4-android-startup-report-*`); [Linux ARM64 host run 49224238805](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49224238805) **success**. Full build/smoke juga lulus pada kode `700ae4ca94ce0c3c03dd602df688a6acd554420e`; commit terbaru hanya menambah dokumentasi tinjauan/status.
