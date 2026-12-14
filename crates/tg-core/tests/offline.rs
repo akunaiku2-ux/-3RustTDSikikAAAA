@@ -548,7 +548,7 @@ fn empty_nested_folders_are_pruned_without_touching_files_or_roots()
 fn prune_keeps_orphaned_folders_and_reports_them() -> Result<(), Box<dyn std::error::Error>> {
     let scratch = Scratch::create()?;
     let path = scratch.path().join("orphan.db");
-    let mut queue = Queue::open(&path)?;
+    let queue = Queue::open(&path)?;
     queue.create_folder(FIRST, 1, None, "Induk")?;
     queue.create_folder(FIRST, 2, Some(1), "Anak")?;
     drop(queue);
