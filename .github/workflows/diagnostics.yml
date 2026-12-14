@@ -1,0 +1,41 @@
+name: Diagnostic capture
+
+# Temporary, manual-only probe: this sandbox cannot download job logs, so the
+# compiler/test output is attached to a short-lived artifact instead. Remove once
+# the Rust gate below is green.
+on:
+  push:
+    branches: [main]
+    paths: ['diagnostics/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: host-linux-x64
+          cache-bin: false
+      - name: Rust diagnostics
+        run: |
+          set -uo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          : > diagnostics/rust.txt
+          for step in 'cargo fmt --all --check' \
+                      'cargo clippy --workspace --all-targets --locked -- -D warnings' \
+                      'cargo test --workspace --locked' \
+                      'cargo build --workspace --locked'; do
+            { echo "===== $step"; eval "$step" || echo "EXIT $?"; } >> diagnostics/rust.txt 2>&1
+          done
+          tail -n 120 diagnostics/rust.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-diagnostics
+          path: diagnostics/rust.txt
+          retention-days: 1
