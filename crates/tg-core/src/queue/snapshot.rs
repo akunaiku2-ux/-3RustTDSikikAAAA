@@ -445,19 +445,25 @@ impl<R: Read, F: FnMut() -> bool> Read for StagingReader<'_, R, F> {
         if output.is_empty() {
             return Ok(0);
         }
-        check_cancel(self.keep_going)?;
-        if self.remaining == 0 {
-            // Distinguish exact fit from a too-large source. Do not copy the probe byte.
-            return match self.source.read(&mut output[..1])? {
-                0 => Ok(0),
-                _ => Err(io::Error::new(
-                    io::ErrorKind::FileTooLarge,
-                    "snapshot exceeds byte limit",
-                )),
-            };
+        // At the limit, read just one byte to distinguish exact fit from overflow.
+        let allowed = self.remaining.max(1).min(output.len() as u64) as usize;
+        let bytes = loop {
+            check_cancel(self.keep_going)?;
+            match self.source.read(&mut output[..allowed]) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                result => break result?,
+            }
+        };
+        if bytes == 0 {
+            return Ok(0);
         }
-        let allowed = self.remaining.min(output.len() as u64) as usize;
-        let bytes = self.source.read(&mut output[..allowed])?;
+        if self.remaining == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
+                "snapshot exceeds byte limit",
+            ));
+        }
+        check_cancel(self.keep_going)?;
         self.file.write_all(&output[..bytes])?;
         self.remaining -= bytes as u64;
         Ok(bytes)

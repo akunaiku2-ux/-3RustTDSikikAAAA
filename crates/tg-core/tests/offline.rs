@@ -49,6 +49,50 @@ fn required<T>(value: Option<T>) -> io::Result<T> {
 }
 
 #[test]
+fn title_search_pages_are_scoped_literal_and_cursor_bounded()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("queue.db");
+    let queue = Queue::open(&path)?;
+    for id in (1..=120).rev() {
+        queue.index_title(FIRST, id, "Laporan tahunan")?;
+        queue.index_title(OTHER, id, "Laporan rahasia")?;
+    }
+    let first = queue.search_titles(FIRST, "laporan")?;
+    assert_eq!(first.len(), 50);
+    assert_eq!(first.first().map(|hit| hit.object), Some(1));
+    assert_eq!(first.last().map(|hit| hit.object), Some(50));
+    drop(queue);
+
+    let queue = Queue::open(&path)?;
+    let second = queue.search_titles_page(FIRST, "laporan", 50)?;
+    let third = queue.search_titles_page(FIRST, "laporan", 100)?;
+    assert_eq!(second.len(), 50);
+    assert_eq!(second.first().map(|hit| hit.object), Some(51));
+    assert_eq!(second.last().map(|hit| hit.object), Some(100));
+    assert_eq!(third.len(), 20);
+    assert_eq!(third.last().map(|hit| hit.object), Some(120));
+    assert!(queue.search_titles_page(FIRST, "laporan", 120)?.is_empty());
+    assert!(queue.search_titles_page(FIRST, "rahasia", 0)?.is_empty());
+    assert_eq!(queue.search_titles_page(OTHER, "rahasia", 100)?.len(), 20);
+    assert!(
+        queue
+            .search_titles_page(FIRST, "laporan OR rahasia", 0)?
+            .is_empty()
+    );
+    assert!(queue.search_titles_page(FIRST, "   ", 0)?.is_empty());
+    assert!(matches!(
+        queue.search_titles_page(FIRST, "laporan", -1),
+        Err(QueueError::InvalidInput)
+    ));
+    assert!(matches!(
+        queue.search_titles_page(FIRST, &"x".repeat(257), 0),
+        Err(QueueError::InvalidInput)
+    ));
+    Ok(())
+}
+
+#[test]
 fn checkpoint_and_global_cooldown_survive_reopen() -> Result<(), Box<dyn std::error::Error>> {
     let scratch = Scratch::create()?;
     let path = scratch.path().join("queue.db");
