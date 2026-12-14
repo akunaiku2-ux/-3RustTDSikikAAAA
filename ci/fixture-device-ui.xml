@@ -1,0 +1,13 @@
+<hierarchy rotation="0">
+  <node package="app.tgcloud.drive" text="Penyimpanan siap · Telegram nonaktif" bounds="[24,60][600,110]" />
+  <node package="app.tgcloud.drive" text="Menunggu" bounds="[40,500][300,540]" />
+  <node package="app.tgcloud.drive" text="0" bounds="[900,500][960,540]" />
+  <node package="app.tgcloud.drive" text="Berjalan (terakhir tercatat)" bounds="[40,560][300,600]" />
+  <node package="app.tgcloud.drive" text="0" bounds="[900,560][960,600]" />
+  <node package="app.tgcloud.drive" text="Selesai" bounds="[40,620][300,660]" />
+  <node package="app.tgcloud.drive" text="0" bounds="[900,620][960,660]" />
+  <node package="app.tgcloud.drive" text="Perlu tinjauan" bounds="[40,680][300,720]" />
+  <node package="app.tgcloud.drive" text="0" bounds="[900,680][960,720]" />
+  <node package="app.tgcloud.drive" text="Sumber perlu diperbaiki" bounds="[40,740][300,780]" />
+  <node package="app.tgcloud.drive" text="0" bounds="[900,740][960,780]" />
+</hierarchy>

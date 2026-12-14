@@ -2,17 +2,25 @@
 set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-export ANDROID_HOME="$work/sdk" FIXTURE_LOG="$work/adb-commands"
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+fixture_ui=$script_dir/fixture-device-ui.xml
+test -s "$fixture_ui"
+export ANDROID_HOME="$work/sdk" FIXTURE_LOG="$work/adb-commands" FIXTURE_UI_PATH="$fixture_ui"
 export PATH="$work/bin:$PATH"
 mkdir -p "$ANDROID_HOME/build-tools/37.0.0" "$work/bin"
 tools=$ANDROID_HOME/build-tools/37.0.0
+# Mirrors the two real invocations: `dump badging <apk>` and `dump permissions <apk>`.
 cat > "$tools/aapt2" <<'SH'
 #!/usr/bin/env bash
-if [[ $2 == badging ]]; then
-    printf "package: name='app.tgcloud.drive' versionCode='1'\napplication-debuggable\n"
-elif [[ ${MODE:-} == internet ]]; then
-    echo 'uses-permission: name=android.permission.INTERNET'
-fi
+set -euo pipefail
+[[ $1 == dump ]]
+case "$2" in
+    badging) printf "package: name='app.tgcloud.drive' versionCode='1'\napplication-debuggable\n" ;;
+    permissions)
+        [[ ${MODE:-} != internet ]] || echo 'uses-permission: name=android.permission.INTERNET'
+        ;;
+    *) exit 2 ;;
+esac
 SH
 printf '#!/usr/bin/env bash\nexit 0\n' > "$tools/apksigner"
 cat > "$work/bin/adb" <<'SH'
@@ -33,21 +41,8 @@ case "$*" in
     'shell mktemp /data/local/tmp/tgcloud-smoke.XXXXXX') echo /data/local/tmp/tgcloud-smoke.Fixture ;;
     'install '*|'shell am start -W '*|'shell am force-stop '*|'shell rm -f '*|'shell uiautomator dump '*) ;;
     'exec-out cat /data/local/tmp/tgcloud-smoke.Fixture')
-        cat <<'XML'
-<hierarchy rotation="0">
-  <node package="app.tgcloud.drive" text="Penyimpanan siap · Telegram nonaktif" bounds="[24,60][600,110]" />
-  <node package="app.tgcloud.drive" text="Menunggu" bounds="[40,500][300,540]" />
-  <node package="app.tgcloud.drive" text="0" bounds="[900,500][960,540]" />
-  <node package="app.tgcloud.drive" text="Berjalan (terakhir tercatat)" bounds="[40,560][300,600]" />
-  <node package="app.tgcloud.drive" text="0" bounds="[900,560][960,600]" />
-  <node package="app.tgcloud.drive" text="Selesai" bounds="[40,620][300,660]" />
-  <node package="app.tgcloud.drive" text="0" bounds="[900,620][960,660]" />
-  <node package="app.tgcloud.drive" text="Perlu tinjauan" bounds="[40,680][300,720]" />
-  <node package="app.tgcloud.drive" text="0" bounds="[900,680][960,720]" />
-  <node package="app.tgcloud.drive" text="Sumber perlu diperbaiki" bounds="[40,740][300,780]" />
-  <node package="app.tgcloud.drive" text="0" bounds="[900,740][960,780]" />
-</hierarchy>
-XML
+        # The fake adb is executed inside this script, so the path is passed explicitly.
+        cat "${FIXTURE_UI_PATH:?}"
         ;;
     *) exit 2 ;;
 esac
@@ -72,7 +67,11 @@ for mode in x86 online existing internet wrong-hash; do
     ! grep -Eq '^(install |shell am )' "$FIXTURE_LOG"
 done
 : > "$FIXTURE_LOG"
-bash ci/android-arm64-device-smoke.sh fixture-device "$apk" "$sha" > "$work/result"
+if ! bash ci/android-arm64-device-smoke.sh fixture-device "$apk" "$sha" > "$work/result" 2>&1; then
+    # Show only the fixture's own assertion output, never device data.
+    cat "$work/result" >&2
+    exit 1
+fi
 grep -Fq "PASS: APK SHA-256 $sha; Android API 35; ABI arm64-v8a" "$work/result"
 test "$(grep -c '^install ' "$FIXTURE_LOG")" = 1
 test "$(grep -c '^shell am start ' "$FIXTURE_LOG")" = 2

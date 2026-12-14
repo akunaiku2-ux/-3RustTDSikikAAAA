@@ -1,87 +1,82 @@
-"""Check TG Cloud's redacted storage screen by visible label, never by data content."""
+"""Check TG Cloud's storage screen by visible label only; never inspect data content.
+
+Usage: android-storage-ui.py <ui.xml> <mode> <package> [rotation]
+
+Modes: ready, review, previously-active, unavailable, unsupported-schema.
+The queue rows are read from the same labels the Compose screen renders; the count shown
+beside a label is read by position so fixture IDs can never be mistaken for counts.
+"""
+import re
 import sys
 import xml.etree.ElementTree as ET
 
-root = ET.parse(sys.argv[1]).getroot()
-mode = sys.argv[2]
-package = sys.argv[3]
-rotation = sys.argv[4] if len(sys.argv) > 4 else "any"
-if rotation != "any" and root.get("rotation") != rotation:
-    raise SystemExit(1)
-
-texts = [node.get("text", "") for node in root.iter("node") if node.get("package") == package]
-descriptions = [node.get("content-desc", "") for node in root.iter("node") if node.get("package") == package]
-all_text = texts + descriptions
-
-ready = "Penyimpanan siap · Telegram nonaktif"
-unavailable = "Penyimpanan lokal tidak dapat dibuka."
-unsupported = "Format database lokal tidak dikenali."
-retry = "Coba lagi"
-queue_rows = ["Menunggu", "Berjalan (terakhir tercatat)", "Selesai", "Perlu tinjauan", "Sumber perlu diperbaiki"]
+READY = "Penyimpanan siap · Telegram nonaktif"
+UNAVAILABLE = "Penyimpanan lokal tidak dapat dibuka."
+UNSUPPORTED = "Format database lokal tidak dikenali."
+RETRY = "Coba lagi"
+ROWS = [
+    "Menunggu",
+    "Berjalan (terakhir tercatat)",
+    "Selesai",
+    "Perlu tinjauan",
+    "Sumber perlu diperbaiki",
+]
+BOUNDS = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 
 
-def has(prefix):
-    return any(text.startswith(prefix) or text == prefix for text in all_text)
+def origin(bounds):
+    match = BOUNDS.fullmatch(bounds)
+    if not match:
+        return None
+    left, top, right, bottom = map(int, match.groups())
+    return (left + right) // 2, (top + bottom) // 2
 
 
-def row_value(label):
-    """Read the numeric value that follows a queue row label in the same column."""
-    values = []
-    for node in root.iter("node"):
-        if node.get("package") != package:
-            continue
-        if node.get("text") == label:
-            bounds = node.get("bounds", "")
-            left, top = _origin(bounds)
-            for other in root.iter("node"):
-                if other.get("package") != package or other is node:
-                    continue
-                other_left, other_top = _origin(other.get("bounds", ""))
-                if abs(other_top - top) <= 24 and other_left > left:
-                    text = other.get("text", "")
-                    if text.isdigit():
-                        values.append(int(text))
-    return values[0] if values else 0
+def main():
+    path, mode, package = sys.argv[1:4]
+    rotation = sys.argv[4] if len(sys.argv) > 4 else "any"
+    root = ET.parse(path).getroot()
+    if rotation != "any" and root.get("rotation") != rotation:
+        return False
+
+    nodes = [node for node in root.iter("node") if node.get("package") == package]
+    labels = [node.get("text", "") for node in nodes] + [
+        node.get("content-desc", "") for node in nodes
+    ]
+
+    def has(label):
+        return any(text == label or text.startswith(label) for text in labels)
+
+    def count_beside(label):
+        """A count is any digit-only label to the right of the row label."""
+        row = next((node for node in nodes if node.get("text") == label), None)
+        if row is None:
+            return 0
+        row_point = origin(row.get("bounds", ""))
+        if row_point is None:
+            return 0
+        for node in nodes:
+            text = node.get("text", "")
+            if node is row or not text.isdigit():
+                continue
+            point = origin(node.get("bounds", ""))
+            if point and point[1] == row_point[1] and point[0] > row_point[0]:
+                return int(text)
+        return 0
+
+    if mode == "unavailable":
+        return has(UNAVAILABLE) and has(RETRY) and not any(has(row) for row in ROWS)
+    if mode == "unsupported-schema":
+        return has(UNSUPPORTED) and not has(RETRY) and not any(has(row) for row in ROWS)
+    if not (has(READY) and all(has(row) for row in ROWS)):
+        return False
+    if mode == "review":
+        return count_beside("Perlu tinjauan") >= 1
+    if mode == "previously-active":
+        return count_beside("Berjalan (terakhir tercatat)") >= 1
+    # Fixture identifiers must never be rendered as text.
+    return not any(str(number) in text for text in labels for number in range(83001, 83007))
 
 
-def _origin(bounds):
-    try:
-        left, rest = bounds.strip("[]").split("][")
-        x = int(left.split(",")[0])
-        y = int(left.split(",")[1])
-        return x, y
-    except (ValueError, IndexError):
-        return -1, -1
-
-
-texts = [node.get("text", "") for node in root.iter("node")
-         if node.get("package") == sys.argv[3]]
-ready = ("Local storage ready.", "Penyimpanan lokal siap.")
-unavailable = ("Could not open local storage.", "Penyimpanan lokal tidak dapat dibuka.")
-unsupported = ("This version cannot open the local database format.",
-               "Versi ini tidak dapat membuka format database lokal.")
-summary = {
-    "ready": ("Offline queue: no jobs yet.", "Antrean offline: belum ada pekerjaan."),
-    "queued": ("Offline queue: jobs waiting.", "Antrean offline: ada pekerjaan menunggu."),
-    "previously-active": ("Offline queue: a job was last recorded as active.",
-                          "Antrean offline: satu pekerjaan terakhir tercatat aktif."),
-    "completed": ("Offline queue: jobs completed.", "Antrean offline: pekerjaan selesai."),
-    "source-blocked": ("Offline queue: a local source needs repair.",
-                       "Antrean offline: sumber lokal perlu diperbaiki."),
-    "review": ("Offline queue: a transfer needs review.", "Antrean offline: transfer perlu ditinjau."),
-}
-retry_action = ("Retry opening storage", "Coba buka penyimpanan lagi")
-if mode == "unavailable":
-    found = has(unavailable) and has(retry) and not any(has(row) for row in queue_rows)
-elif mode == "unsupported-schema":
-    found = has(unsupported) and not has(retry) and not any(has(row) for row in queue_rows)
-elif mode == "review":
-    found = has(ready) and row_value("Perlu tinjauan") >= 1
-elif mode == "previously-active":
-    found = has(ready) and row_value("Berjalan (terakhir tercatat)") >= 1
-else:
-    found = has(ready) and all(has(row) for row in queue_rows)
-    # Fixture identifiers must never be rendered, even though only labels are counted.
-    found = found and not any(str(identifier) in text for text in texts for identifier in range(83001, 83007))
-
-raise SystemExit(0 if found else 1)
+if __name__ == "__main__":
+    raise SystemExit(0 if main() else 1)
