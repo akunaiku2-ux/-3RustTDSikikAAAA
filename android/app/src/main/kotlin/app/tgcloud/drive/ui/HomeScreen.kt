@@ -160,7 +160,7 @@ private fun LoadingView(theme: TgTheme) {
 private fun StorageList(counts: OfflineCounts, theme: TgTheme) {
     LazyColumn(Modifier.fillMaxSize()) {
         item { TgSectionHeader(text = "Ruangan", theme = theme) }
-        if (counts.done == 0) {
+        if (counts.done.toInt() == 0) {
             item {
                 Column(
                     Modifier
@@ -186,9 +186,9 @@ private fun StorageList(counts: OfflineCounts, theme: TgTheme) {
             item {
                 TgSpaceRow(
                     name = "Penyimpanan Pribadi",
-                    preview = "${counts.done} berkas selesai · ${formatBytes(counts.doneBytes)}",
+                    preview = "${counts.done} berkas selesai · ${formatBytes(counts.doneBytes.toLong())}",
                     theme = theme,
-                    badgeCount = counts.ready + counts.needsReview + counts.sourceBlocked,
+                    badgeCount = (counts.ready + counts.needsReview + counts.sourceBlocked).toInt(),
                     status = when {
                         counts.needsReview > 0 || counts.sourceBlocked > 0 -> SpaceStatus.NeedsReview
                         else -> SpaceStatus.None
@@ -200,11 +200,11 @@ private fun StorageList(counts: OfflineCounts, theme: TgTheme) {
         item { TgDivider(theme) }
         item { TgSectionHeader(text = "Antrean transfer", theme = theme) }
         item { QueueSummary(counts, theme) }
-        if (counts.done > 0) {
+        if (counts.done.toInt() > 0) {
             item {
                 TgFileRow(
                     name = "Transfer selesai",
-                    sizeLabel = formatBytes(counts.doneBytes),
+                    sizeLabel = formatBytes(counts.doneBytes.toLong()),
                     kind = FileKind.Document,
                     theme = theme,
                     status = FileQueueStatus.Done,
@@ -226,11 +226,11 @@ private fun QueueSummary(counts: OfflineCounts, theme: TgTheme) {
         return
     }
     val rows = listOf(
-        Triple("Menunggu", counts.ready, theme.colors.textSecondary),
-        Triple("Berjalan (terakhir tercatat)", counts.running, theme.colors.accent),
-        Triple("Selesai", counts.done, theme.colors.success),
-        Triple("Perlu tinjauan", counts.needsReview, theme.colors.failure),
-        Triple("Sumber perlu diperbaiki", counts.sourceBlocked, theme.colors.warning),
+        Triple("Menunggu", counts.ready.toInt(), theme.colors.textSecondary),
+        Triple("Berjalan (terakhir tercatat)", counts.running.toInt(), theme.colors.accent),
+        Triple("Selesai", counts.done.toInt(), theme.colors.success),
+        Triple("Perlu tinjauan", counts.needsReview.toInt(), theme.colors.failure),
+        Triple("Sumber perlu diperbaiki", counts.sourceBlocked.toInt(), theme.colors.warning),
     )
     Column(Modifier.fillMaxWidth()) {
         rows.forEach { (label, value, color) ->
@@ -248,7 +248,7 @@ private fun QueueSummary(counts: OfflineCounts, theme: TgTheme) {
                 )
                 Text(
                     text = value.toString(),
-                    color = if (value > 0) color else theme.colors.textSecondary,
+                    color = if (value != 0) color else theme.colors.textSecondary,
                     fontSize = theme.type.body,
                     fontWeight = FontWeight.SemiBold,
                 )

@@ -69,8 +69,11 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
 }
 
 dependencies {
+    // JNA ships inside the checksum-verified AAR staged by ci/stage-android-bridge.sh.
     implementation(files(layout.buildDirectory.file("rust-deps/jna.aar").get().asFile))
-    implementation(files(layout.buildDirectory.file("rust-deps/coroutines.jar").get().asFile))
+    // UniFFI's generated Kotlin suspends on kotlinx-coroutines; take one copy from Maven
+    // (1.11.0 is the current stable release) rather than extracting it from a compiler zip.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
 
     // Compose BOM 2026.09.00 resolves Compose UI 1.12.x, which requires compileSdk 37
     // (Compose 1.13 requires 37.1). Versions are pinned, not dynamic.
@@ -82,18 +85,4 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
 
     testImplementation("junit:junit:4.13.2")
-}
-
-// UniFFI's generated Kotlin needs kotlinx-coroutines. That runtime is the pinned jar
-// supplied (and checksum-verified) by ci/stage-android-bridge.sh. A library may pull a
-// second copy, which AGP rejects as duplicate classes, so drop the module coordinates from
-// this module's own compile and runtime classpaths. The Kotlin compiler's classpath is
-// deliberately untouched: it needs coroutines to run.
-listOf("debug", "release", "minifiedSmoke", "debugUnitTest", "testDebugUnitTest").forEach { variant ->
-    listOf("CompileClasspath", "RuntimeClasspath").forEach { suffix ->
-        configurations.findByName("$variant$suffix")?.apply {
-            exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core")
-            exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core-jvm")
-        }
-    }
 }
