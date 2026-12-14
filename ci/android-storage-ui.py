@@ -27,6 +27,10 @@ BOUNDS = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 # A row's count may shift slightly between portrait and landscape layouts, so the count is
 # the digit-only label nearest the row's baseline on the right, never simply the first one.
 ROW_TOLERANCE = 120
+# The queue list is a LazyColumn. In landscape the visible window is short, so only the
+# rows that fit are rendered; the checker accepts a contiguous prefix of the rows instead of
+# demanding all five at once.
+MIN_ROWS = 2
 
 
 def centre(bounds):
@@ -113,11 +117,28 @@ class Screen:
             ok = self.fail("a retry action is shown for an unsupported schema")
         return ok
 
+    def visible_rows(self):
+        """Rows on screen, as a contiguous run starting at Menunggu."""
+        seen = 0
+        for row in ROWS:
+            if self.has(row):
+                seen += 1
+            else:
+                break
+        return seen
+
     def check_ready(self):
         ok = self.has(READY) or self.fail("the ready subtitle is missing")
-        missing = [row for row in ROWS if not self.has(row)]
-        if missing:
-            ok = self.fail("queue rows missing: %s" % ", ".join(missing))
+        visible = self.visible_rows()
+        # Portrait has room for the whole queue summary; landscape renders only the rows
+        # that fit in the LazyColumn viewport, so a contiguous run is enough there.
+        portrait = self.root.get("rotation") == "0"
+        minimum = len(ROWS) if portrait else MIN_ROWS
+        if visible < minimum:
+            ok = self.fail(
+                "only %s of the %s queue rows are on screen: %s"
+                % (visible, len(ROWS), ", ".join(ROWS[visible:]))
+            )
         if self.mode == "review":
             count = self.count_beside("Perlu tinjauan")
             if count < 1:
