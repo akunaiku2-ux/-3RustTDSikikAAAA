@@ -1,9 +1,7 @@
 plugins {
-    id("com.android.application") version "9.5.3"
-    // AGP 9 compiles Kotlin itself; only the Compose compiler plugin is applied.
-    // Its version sets the KGP version for this module, and matches the kotlinc
-    // bundle used for the UniFFI-generated sources.
-    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
+    // Versions are pinned once in android/build.gradle.kts (AGP 9.5.3 + KGP/Compose 2.4.21).
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 val buildAbi = providers.environmentVariable("TG_ANDROID_TEST_ABI").orElse("arm64-v8a").get()
@@ -63,7 +61,6 @@ android {
         kotlin.srcDir(layout.buildDirectory.dir("rust-kotlin").get().asFile)
         jniLibs.srcDir(layout.buildDirectory.dir("rust-libs").get().asFile)
     }
-
 }
 
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
@@ -71,11 +68,12 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
 }
 
 dependencies {
+    implementation(project(":core-designsystem"))
     // JNA ships inside the checksum-verified AAR staged by ci/stage-android-bridge.sh.
     implementation(files(layout.buildDirectory.file("rust-deps/jna.aar").get().asFile))
-    // UniFFI's generated Kotlin suspends on kotlinx-coroutines; take one copy from Maven
-    // (1.11.0 is the current stable release) rather than extracting it from a compiler zip.
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    // UniFFI's generated Kotlin suspends on kotlinx-coroutines, and the ViewModel needs
+    // Dispatchers.Main, which the -android artifact installs.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     // Compose BOM 2026.09.00 resolves Compose UI 1.12.x, which requires compileSdk 37
     // (Compose 1.13 requires 37.1). Versions are pinned, not dynamic.

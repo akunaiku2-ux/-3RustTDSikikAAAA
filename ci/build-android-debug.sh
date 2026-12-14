@@ -13,7 +13,7 @@ case "$abi" in
     x86_64) target=x86_64-linux-android; target_env=X86_64_LINUX_ANDROID ;;
     *) echo 'Unsupported Android build ABI' >&2; exit 2 ;;
 esac
-tasks=(:app:assembleDebug :app:lintDebug :app:testDebugUnitTest)
+tasks=(:app:assembleDebug :app:lintDebug :app:testDebugUnitTest :core-designsystem:testDebugUnitTest)
 case "${TG_ANDROID_MINIFIED_SMOKE:-0}" in
     0) ;;
     1) [[ "$abi" == x86_64 ]]; tasks=(:app:assembleMinifiedSmoke) ;;
@@ -99,15 +99,23 @@ fi
 
 if [[ ${TG_ANDROID_MINIFIED_SMOKE:-0} == 1 ]]; then
     stage=verify-minified-variant
-    # Locate R8's mapping output instead of assuming one directory layout; the path
-    # differs between AGP majors.
-    # AGP 9 keeps per-variant intermediates, so search there too and take any mapping
-    # that belongs to this minified variant.
-    mapping=$(find android/app/build -type f -name mapping.txt -print -quit 2>/dev/null)
+    # Locate R8's mapping output instead of assuming one directory layout. AGP 9.5 does
+    # not always copy the merged text mapping into outputs for APK-only builds, so try
+    # the raw intermediate path and then a search; the first non-empty match wins.
+    mapping=android/app/build/outputs/mapping/minifiedSmoke/mapping.txt
+    if [[ ! -s "$mapping" ]]; then
+        raw=android/app/build/intermediates/mapping/minifiedSmoke/minifyMinifiedSmokeWithR8/mapping.txt
+        if [[ -s "$raw" ]]; then
+            mapping=$raw
+        fi
+    fi
+    if [[ ! -s "$mapping" ]]; then
+        mapping=$(find android/app/build -type f -name mapping.txt -print -quit 2>/dev/null)
+    fi
     printf '::notice title=R8 mapping path::%s\n' "${mapping:-<none>}"
-    if [[ -z $mapping || ! -s $mapping ]]; then
-        printf '::error title=R8 mapping::no non-empty mapping.txt under android/app/build/outputs for minifiedSmoke\n' >&2
-        find android/app/build/outputs -maxdepth 3 -type d -print | sed 's/^/  /' >&2 || true
+    if [[ -z "$mapping" || ! -s "$mapping" ]]; then
+        printf '::error title=R8 mapping::no non-empty mapping.txt under android/app/build for minifiedSmoke\n' >&2
+        find android/app/build/intermediates/mapping android/app/build/outputs/mapping -maxdepth 4 -type f -print 2>/dev/null | sed 's/^/  /' >&2 || true
         exit 1
     fi
     # Hosted logs are not downloadable from the review sandbox, so surface the facts as

@@ -7,10 +7,14 @@ semua versi tetap.
 
 ## Isi
 
-- `design/` — token (warna Day/Night dengan label sumber, tipografi, dimensi, gerak),
+- `:core-designsystem` (`android/core-designsystem/.../design/`) — token (warna Day/Night dengan label sumber, tipografi, dimensi, gerak),
   `TgTopBar`, `TgSectionHeader`, `TgSettingsRow`, `TgBadge`, `TgFilterRow`, `TgAvatar`,
   `TgFileGlyph`, `TgSpaceRow`, `TgFileRow`, `TgDrawer`, `TgFab`, `TgMessageState`.
-  Warna berasal dari `docs/design/TOKENS.md`, bukan karangan.
+  Warna berasal dari `docs/design/TOKENS.md`, bukan karangan. Modul ini dipakai `:app`
+  lewat `implementation(project(":core-designsystem"))`; PR #27 di `main` sudah
+  menyediakan modul yang sama, jadi seluruh design system sesi ini dipindahkan ke sana
+  (satu paket `app.tgcloud.drive.design`, tanpa duplikat kelas) dan `ThemeTest` ikut serta
+  sebagai `:core-designsystem:testDebugUnitTest`.
 - `data/OfflineRepository` — satu-satunya jembatan ke Rust; `open()` dan `readOfflineCounts`.
 - `platform/StoragePaths` — lokasi `noBackupFilesDir/core/offline.db`.
 - `ui/HomeScreen` + `HomeViewModel` — state UDF; tidak ada aturan antrean di Kotlin.
@@ -26,15 +30,17 @@ semua versi tetap.
 
 ## Tes unit JVM
 
-`android/app/src/test/kotlin/` (JUnit 4, `:app:testDebugUnitTest` yang sudah ada di CI)
-berisi 8+4 tes tanpa runtime Android, ViewModel, atau dispatcher:
+`android/app/src/test/kotlin/` (JUnit 4, `:app:testDebugUnitTest`) dan
+`android/core-designsystem/src/test/kotlin/` (`:core-designsystem:testDebugUnitTest`),
+keduanya sudah ada di CI, berisi 14+4 tes tanpa runtime Android, ViewModel, atau
+dispatcher:
 
 - `ui/HomeStateTest.kt` — `storageStateFor()` (fungsi murni baru di `HomeViewModel.kt`)
   untuk `Ready`/`Unavailable`/`UnsupportedSchema`, state awal `Opening`, `noCounts()`,
   `formatBytes()` (B/KB/MB/GB/TB), indeks chip `TRANSFERS_TAB`, dan item drawer yang
   fiturnya belum ada harus tetap `enabled = false`. Label subjudul yang diuji sama dengan
   yang di-assert smoke emulator.
-- `design/ThemeTest.kt` — warna Day/Night terukur, `TgAccent` hanya mengganti
+- `core-designsystem/.../ThemeTest.kt` — warna Day/Night terukur, `TgAccent` hanya mengganti
   `accent`/`badge`, dan `avatarColor()` deterministik.
 
 `storageStateFor()`/`subtitleFor()`/`formatBytes()`/`noCounts()` sekarang `public` (bukan

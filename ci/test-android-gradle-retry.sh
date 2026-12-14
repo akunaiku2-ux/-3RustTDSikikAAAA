@@ -52,7 +52,7 @@ verify() {
     local mode=$1 expected_status=$2 expected_calls=$3 status=0
     : > "$CALLS"
     MODE="$mode" bash ci/run-android-gradle.sh "$work/gradle" "$work/$mode.log" \
-        --project-dir android :app:assembleDebug :app:lintDebug :app:testDebugUnitTest \
+        --project-dir android :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :core-designsystem:testDebugUnitTest \
         > "$work/$mode.out" || status=$?
     test "$status" = "$expected_status"
     test "$(wc -l < "$CALLS")" = "$expected_calls"

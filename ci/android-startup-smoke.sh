@@ -666,13 +666,9 @@ printf '::notice title=Android replace install::Version %s to %s installed in pl
     echo '- A blocked path remained unavailable on retry. Retrying after restoring the file returned to ready with the same database and app process.'
     echo '- Unsupported schema showed a distinct message without retry or queue details, leaving the SQLite bytes and inode unchanged.'
     echo '- Migrated synthetic v8 SQLite to v9 and reopened: the prior job, checkpoint, lease and cooldown were preserved; no dispatch guard was added.'
-    echo '- Queue counts check: empty, queued, review priority, and hidden fixture identifiers.'
+    echo '- Queue overview check: empty, completed, queued, source-blocked/review priority, and hidden fixture identifiers.'
     echo '- Compose UI: queue rows and counts matched fixtures; home, drawer, night and landscape screenshots captured from this app only.'
     printf -- '- Installed in place without uninstalling (versionCode `%s` to `%s`, replacement SHA-256 `%s`). SQLite identity and bytes retained before first launch.\n' \
-    echo '- Queue overview check: empty, completed, queued, source-blocked/review priority, and hidden fixture identifiers.'
-    echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
-    echo '- Rotation: fresh Activity UI, restored review summary, picker cancellation and repeat selection in the same process and database.'
-    printf -- '- Installed in place without uninstalling (versionCode `%s` to `%s`, replacement SHA-256 `%s`). SQLite identity and bytes retained before first launch; transient picker result reset.\n' \
         "$base_version" "$replace_version" "$replace_sha"
     if [[ -n "$upgrade" ]]; then
         echo '- After APK upgrade the synthetic v8 database migrated to v9 in place, preserving legacy job, plan, checkpoint, lease and cooldown; reopened unchanged.'

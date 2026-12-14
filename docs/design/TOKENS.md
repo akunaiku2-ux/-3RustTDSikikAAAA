@@ -25,3 +25,20 @@ Belum terverifikasi: seluruh state Day/Night, kontras akhir, bobot dan leading, 
 | Latar konten | Belum teramati pada file Day | `#181819` |
 
 Bukti: [`day.attheme:49–59`](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets/day.attheme#L49-L59), [121](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets/day.attheme#L121), [210–213](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets/day.attheme#L210-L213); [`night.attheme:88–101`](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets/night.attheme#L88-L101), [199–235](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets/night.attheme#L199-L235), [355–361](https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets/night.attheme#L355-L361). Kontras diuji pada warna akhir; jangan memaksakan warna yang tidak dapat dibaca.
+
+## Token F5 — bootstrap Compose (14 Des 2026)
+
+| Peran | Nilai | Bukti |
+|---|---|---|
+| Latar aplikasi | Day `#FFFFFF`; Night `#181819` | [DIAMATI-REFERENSI] palet default `ThemeColors.java:79`; `night.attheme:199–235` |
+| Teks utama | Day `#333333`; Night `#FFFFFF` | [DIAMATI-REFERENSI] `day.attheme:49–59`; `night.attheme:88–101` |
+| Teks sekunder | Day `#808384`; Night `#7C7C7C` (komposit `#6EFFFFFF` di atas `#181819`) | [DIAMATI-REFERENSI] `day.attheme:121`; `night.attheme:199–235` |
+| Aksen | Day `#238AE3`; Night `#64B5EF` | [DIAMATI-REFERENSI] `day.attheme:210–213`; `night.attheme:355–361` |
+| Label tombol aksen | Day `#FFFFFF`; Night `#181819` | [HIPOTESIS] kontras malam; jadwal putaran parity |
+| Pemisah | Day `#E6E6E6`; Night `#000000` | [DIAMATI-REFERENSI] tabel palet awal |
+| Judul / badan / kap | 17sp Medium / 16sp / 14sp; leading 22/22/18sp | [DIAMATI-REFERENSI] ukuran 17/16 dari `DialogCell.java:1311–1319`; bobot, leading, dan 14sp [HIPOTESIS] |
+| Aksi tombol | 15sp Medium | [HIPOTESIS] |
+| Tombol aksi | tinggi minimum 48dp, radius 10dp, padding 24×12dp, alpha tekan 0.8, non-aktif 0.5 | [HIPOTESIS]; 48dp mengikuti target sentuh 19.11 |
+| Padding konten layar | 24dp | [HIPOTESIS] dipertahankan dari layar bootstrap platform sebelumnya; bukan nilai Telegram |
+| Ikon judul | 64dp | [HIPOTESIS] |
+| Ripple | belum dipasang; alpha tekan pengganti sementara | DECISION_LOG 14 Des 2026; artefak ripple yang cocok dengan BOM ditinjau pada putaran parity |

@@ -1,14 +1,16 @@
 pluginManagement {
     repositories {
         google()
-        val central = mavenCentral()
-        gradlePluginPortal()
-        // AGP's buildscript uses Kotlin stdlib from its canonical repository.
-        // Do not let failures at non-authoritative mirrors block this module.
+        mavenCentral()
+        // Maven Central rate-limits the shared runner IP on the hottest JVM
+        // artifacts (kotlin-stdlib, annotations) during busy windows. Serve
+        // exactly those modules from the Gradle Plugin Portal's mirror, a
+        // different service, and let the CI retry cover a portal hiccup.
         exclusiveContent {
-            forRepositories(central)
+            forRepositories(gradlePluginPortal())
             filter {
                 includeModule("org.jetbrains.kotlin", "kotlin-stdlib")
+                includeModule("org.jetbrains", "annotations")
             }
         }
     }
@@ -24,3 +26,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "TG Cloud"
 include(":app")
+include(":core-designsystem")
