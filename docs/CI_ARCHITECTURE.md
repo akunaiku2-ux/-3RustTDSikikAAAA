@@ -12,3 +12,7 @@ F2 menambah workflow terisolasi: native TDLib/Rust DB dan transport, matriks loo
 - Probe historis F2 tetap tersedia secara manual dan otomatis pada push `main` yang mengubah input spike terkait. Perubahan workflow saja tidak otomatis membangun ulang TDLib/libtorrent dan seluruh matriks spike.
 - Job Cargo memakai `Swatinem/rust-cache` v2 dengan pemisahan target host/cross-build dan workspace probe. Job Gradle memakai `gradle/actions/setup-gradle` v4 menggantikan cache manual; skrip tetap memeriksa SHA-256 distribusi Gradle. Cache hanya ditulis dari push `main`; PR dan dispatch manual bersifat baca-saja. Cold build masih memerlukan repositori eksternal.
 - Jalur APK produk tetap debug, termasuk pada PR. `minifiedSmoke` hanya fixture debug R8 untuk menguji binding JNA di emulator, bukan build rilis. Tidak ada signing, push tag, atau publikasi release yang diaktifkan.
+
+### Probe Rust dan TDLib F2
+
+`F2 offline probes` membangun matriks Rust; `F2 TDLib native probe` membangun TDLib secara terpisah. Push `main` yang hanya mengubah probe Rust tidak menjadwalkan atau membatalkan build TDLib. Push yang hanya mengubah input TDLib tidak menjalankan matriks Rust. Perubahan `measure-elf.sh` menjadwalkan keduanya karena skrip metrik dipakai bersama. Untuk menjalankan ulang kedua jenis probe secara manual, dispatch masing-masing workflow. Nama artefak tetap sama.
