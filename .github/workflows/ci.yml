@@ -76,10 +76,21 @@ jobs:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Format, lint, test and compile Rust
         run: |
+          set -o pipefail
           cargo fmt --all --check
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
-          cargo build --workspace --locked
+          for step in clippy test build; do
+            case "$step" in
+              clippy) cargo clippy --workspace --all-targets --locked -- -D warnings ;;
+              test) cargo test --workspace --locked ;;
+              build) cargo build --workspace --locked ;;
+            esac 2>&1 | tee "rust-$step.log"
+            status=${PIPESTATUS[0]}
+            if [[ $status != 0 ]]; then
+              # Annotations stay reachable when hosted logs are not.
+              python3 ci/rust-diagnostic.py "rust-$step.log"
+              exit "$status"
+            fi
+          done
 
   android-debug:
     needs: verify
