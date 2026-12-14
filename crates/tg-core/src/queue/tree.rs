@@ -38,14 +38,15 @@ impl Queue {
         let anchored = anchored_folders(&folders);
         let inconsistent_folders = folders.len() - anchored.len();
 
-        let mut children: HashMap<i64, usize> = folders.keys().map(|object| (*object, 0)).collect();
+        let mut children: HashMap<i64, usize> =
+            folders.keys().map(|object| (*object, 0)).collect();
         for row in rows.iter().filter(|row| !row.is_folder) {
             if let Some(count) = row.parent.and_then(|parent| children.get_mut(&parent)) {
                 *count += 1;
             }
         }
-        for (&object, parent) in &folders {
-            if let Some(count) = parent.and_then(|parent| children.get_mut(&parent)) {
+        for parent in folders.values().flatten() {
+            if let Some(count) = children.get_mut(parent) {
                 *count += 1;
             }
         }
@@ -130,7 +131,7 @@ fn anchored_folders(folders: &HashMap<i64, Option<i64>>) -> HashSet<i64> {
                 anchored.insert(object);
                 pending.push(object);
             }
-            Some(parent) => child_folders.entry(parent).or_default().push(object),
+            Some(parent) => child_folders.entry(*parent).or_default().push(object),
         }
     }
     while let Some(parent) = pending.pop() {
