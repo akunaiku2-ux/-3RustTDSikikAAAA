@@ -3,6 +3,7 @@ mod index;
 mod recovery;
 mod snapshot;
 mod status;
+mod tree;
 mod upload;
 mod worker;
 
@@ -14,6 +15,7 @@ pub use snapshot::{SnapshotAudit, SnapshotPolicy, SnapshotReferencePage};
 pub use status::QueueOverview;
 use std::path::Path;
 use std::sync::Arc;
+pub use tree::TreePrune;
 pub use upload::UploadStep;
 use worker::{ClaimMode, Dispatch};
 pub use worker::{SnapshotIdle, SnapshotTick};
