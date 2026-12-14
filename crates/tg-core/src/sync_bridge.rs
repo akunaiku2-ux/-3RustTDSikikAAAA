@@ -11,7 +11,7 @@ use std::path::Path;
 
 /// One operation as the Kotlin side builds it. `op_id` must be 16 bytes and
 /// `writer` 32 bytes; anything else is rejected without touching the log.
-#[derive(uniffi::Record, Debug, Eq, PartialEq)]
+#[derive(uniffi::Record, Clone, Debug, Eq, PartialEq)]
 pub struct SyncOperation {
     pub object: i64,
     pub op_id: Vec<u8>,
@@ -20,7 +20,7 @@ pub struct SyncOperation {
     pub kind: SyncOperationKind,
 }
 
-#[derive(uniffi::Enum, Debug, Eq, PartialEq)]
+#[derive(uniffi::Enum, Clone, Debug, Eq, PartialEq)]
 pub enum SyncOperationKind {
     /// Create or overwrite as a file or folder with this title at the root.
     Put { title: String, is_folder: bool },
