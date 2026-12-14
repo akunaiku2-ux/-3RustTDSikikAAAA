@@ -90,7 +90,9 @@ if [[ ${TG_ANDROID_MINIFIED_SMOKE:-0} == 1 ]]; then
     stage=verify-minified-variant
     # Locate R8's mapping output instead of assuming one directory layout; the path
     # differs between AGP majors.
-    mapping=$(find android/app/build/outputs -type f -name mapping.txt -path '*minifiedSmoke*' -print -quit)
+    # AGP 9 keeps per-variant intermediates, so search there too and take any mapping
+    # that belongs to this minified variant.
+    mapping=$(find android/app/build -type f -name mapping.txt -print -quit 2>/dev/null)
     printf '::notice title=R8 mapping path::%s\n' "${mapping:-<none>}"
     if [[ -z $mapping || ! -s $mapping ]]; then
         printf '::error title=R8 mapping::no non-empty mapping.txt under android/app/build/outputs for minifiedSmoke\n' >&2

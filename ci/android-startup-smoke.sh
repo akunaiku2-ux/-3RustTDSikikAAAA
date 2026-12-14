@@ -497,11 +497,27 @@ stage=rotate-app-landscape
 # The activity declares configChanges, so the same Compose tree is re-laid out instead of
 # being recreated: the queue counts must still be on screen and the database unchanged.
 rotation_db=$(db_identity)
-timeout 5 adb shell cmd window user-rotation lock 1
+rotate_to() {
+    local target=$1
+    # `settings put` is honoured by every image used here; `cmd window user-rotation` is
+    # absent on some API 26 system images, which silently left the device in portrait.
+    timeout 10 adb shell settings put system accelerometer_rotation 0 || return 1
+    timeout 10 adb shell settings put system user_rotation "$target" || return 1
+    for _ in {1..10}; do
+        if [[ $(timeout 5 adb shell dumpsys input | sed -n 's/.*SurfaceOrientation: *\([0-9]\).*/\1/p' | head -1) == "$target" ]]; then
+            return 0
+        fi
+        sleep 1
+    done
+    printf '::error title=Android rotation::device did not reach rotation %s\n' "$target" >&2
+    timeout 5 adb shell dumpsys input | grep -m1 -i orientation | sed 's/^/  /' >&2 || true
+    return 1
+}
+rotate_to 1
 check_storage_ui review 1
 adb exec-out screencap -p > "$shots/home-landscape.png"
 test "$(stat -c '%s' "$shots/home-landscape.png")" -gt 10000
-timeout 5 adb shell cmd window user-rotation lock 0
+rotate_to 0
 check_storage_ui review 0
 test "$rotation_db" = "$(db_identity)"
 echo '::notice title=Android rotation::Landscape re-laid out the same screen with unchanged queue data'
