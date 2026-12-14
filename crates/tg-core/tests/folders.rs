@@ -304,7 +304,7 @@ fn deleting_a_folder_with_a_dangling_parent_changes_nothing()
 -> Result<(), Box<dyn std::error::Error>> {
     let scratch = Scratch::create()?;
     let path = scratch.path().join("folders.db");
-    let mut queue = Queue::open(&path)?;
+    let queue = Queue::open(&path)?;
     queue.create_folder(FIRST, 1, None, "Akar")?;
     queue.index_title(FIRST, 9, "Berkas")?;
     queue.move_file(FIRST, 9, Some(1))?;
