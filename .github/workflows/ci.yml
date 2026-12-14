@@ -122,6 +122,10 @@ jobs:
             eval "$step" > "$log" 2>&1
             status=$?
             echo "- gate \`${step}\`: exit ${status}" >> "$GITHUB_STEP_SUMMARY"
+            if (( status != 0 )); then
+              # Keep the whole capture for the report publisher, not only a count.
+              { echo "Gate: ${step}"; echo "Exit: ${status}"; cat "$log"; } > rust-failure.log
+            fi
             (( status == 0 )) || break
           done
           if (( status != 0 )); then
@@ -129,7 +133,6 @@ jobs:
             # gate's own output is kept as an artifact and, for same-repository runs,
             # published as a redacted report on the ci-feedback branch.
             echo "::error title=Rust gate failed::See the rust-failure excerpt in the step summary."
-            cp "$log" rust-failure.log
             { echo '## Rust failure excerpt'; echo '```'
               head -60 rust-failure.log
               echo '```'; } >> "$GITHUB_STEP_SUMMARY"
