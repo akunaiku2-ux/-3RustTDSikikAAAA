@@ -50,7 +50,21 @@ dispatcher:
 
 Dibuktikan hanya oleh CI (tidak ada toolchain Rust/Java di sandbox sesi ini):
 kompilasi Rust + klien palsu, kompilasi Kotlin/Compose, tes unit JVM, `lint`,
-`apk-verify`, lalu smoke emulator x86_64 + tangkapan layar. Tes unit JVM lulus di CI run
-`49294178500`; smoke emulator `49294178063` dan ARM64 host `49294178183` juga **success**
-pada commit yang sama (`b5da8e0`). Status perangkat ARM64 tetap
-**[BELUM DIVERIFIKASI DI PERANGKAT]**.
+`apk-verify`, lalu smoke emulator x86_64 + tangkapan layar. Setelah merge `main` (PR #27)
+dan perbaikan `this.selected` di `.semantics`, semua workflow **success** pada `9e53b32`:
+[CI 49301711982](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301711982)
+(termasuk `:app:testDebugUnitTest` dan `:core-designsystem:testDebugUnitTest`),
+[ARM64 host 49301711977](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301711977),
+dan [F4 smoke 49301712030](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301712030)
+(debug API 26/35 + `minifiedSmoke` R8). Sebelumnya tes unit JVM lulus di `49294178500`
+(`b5da8e0`). Status perangkat ARM64 tetap **[BELUM DIVERIFIKASI DI PERANGKAT]**.
+
+## Merge `main` (PR #27, 14 Des 2026)
+
+PR #27 dari sesi lain menambahkan bootstrap F5 paralel: `android/build.gradle.kts` (pin
+AGP 9.5.3 + KGP/Compose 2.4.21), modul `:core-designsystem` dengan tema/tombolnya sendiri,
+dan `StorageStartupScreen`. Resolusi merge (`6457690`): struktur build `main` dipertahankan;
+design system lengkap sesi ini (`Tokens/Chrome/Layout/Rows/Avatar.kt`) dipindahkan ke
+`:core-designsystem` dalam paket yang sama `app.tgcloud.drive.design` (satu definisi `TgColors`,
+tanpa duplikat), `ThemeTest` ikut ke `core-designsystem/src/test`, dan kelas bootstrap PR #27
+dibuang karena `HomeScreen`/`HomeViewModel` sesi ini yang menjadi layar produk.

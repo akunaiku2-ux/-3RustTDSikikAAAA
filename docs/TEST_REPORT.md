@@ -2,7 +2,11 @@
 
 ## Slice F5 (UI Compose) — status pada 2026-12-14
 
-[HASIL-CI] Kode teruji `3e7a7ac`. Uji emulator Android untuk UI Compose **lulus**: [F4 Android
+[HASIL-CI] Terbaru: semua workflow **success** pada `9e53b32` setelah merge `main`
+(PR #27) dan perbaikan `this.selected` di `.semantics`: [CI 49301711982](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301711982)
+(APK 14 707 734 byte, 10 dex, 3 pustaka native), [ARM64 host 49301711977](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301711977),
+[F4 smoke 49301712030](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301712030)
+(debug API 26/35 + `minifiedSmoke`). Kode sebelumnya `3e7a7ac` juga lulus emulator untuk UI Compose: [F4 Android
 startup smoke 49275757666](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49275757666),
 dua job `x86-64-smoke` (debug dan minified/R8). Artefak: `tg-cloud-ui-screens-debug`,
 `tg-cloud-ui-screens-minifiedSmoke`, `f4-android-startup-report-api26-debug`,
@@ -11,10 +15,12 @@ CI `49278239779` dan ARM64 `49278244254` juga **success** pada kode yang sama; d
 
 Tingkat:
 - **[CI-HOST]** tes Rust termasuk `Queue::counts` (dua agregat terindeks + decode `plan_bytes`).
-- **[CI-HOST] [JVM-UNIT]** 12 tes unit JVM Kotlin (`android/app/src/test/kotlin`, JUnit 4)
-  untuk `storageStateFor()`, `noCounts()`, `subtitleFor()`, `formatBytes()`, indeks chip
-  transfer, item drawer nonaktif, token Day/Night, `TgAccent`, dan `avatarColor()`.
-  `:app:testDebugUnitTest` lulus pada `b5da8e0` ([CI 49294178500](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49294178500));
+- **[CI-HOST] [JVM-UNIT]** 18 tes unit JVM Kotlin (JUnit 4) dalam dua modul:
+  `android/app/src/test/kotlin` — 14 tes (`:app:testDebugUnitTest`) untuk `storageStateFor()`,
+  `noCounts()`, `subtitleFor()`, `formatBytes()`, pemetaan chip/drawer ke `HomeSection`,
+  baris antrean, dan item drawer nonaktif; `android/core-designsystem/src/test/kotlin` —
+  4 tes (`:core-designsystem:testDebugUnitTest`) untuk token Day/Night, `TgAccent`, dan
+  `avatarColor()`. Keduanya lulus pada `9e53b32` ([CI 49301711982](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301711982));
   ini JVM host, bukan runtime Android.
 - **[CI-LINTAS-TARGET]** cross-build aarch64 + APK arm64-v8a (job `android-debug` pada CI).
 - **[EMULATOR]** API 26 dan 35 x86_64: instalasi, cold start, reopen setelah force-stop,

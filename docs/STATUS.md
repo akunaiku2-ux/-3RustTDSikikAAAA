@@ -2,6 +2,20 @@
 
 ## Sesi aktif — `arena/17975fc7-3rusttdsikikaaaa` (PR #25)
 
+- [HASIL-CI] **Semua workflow hijau pada `9e53b32`** (merge `main` PR #27 + perbaikan kompilasi Compose):
+  [CI 49301711982](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301711982) success
+  (`verify`, `android-debug`, `report`; APK arm64-v8a 14 707 734 byte dari anggaran 35 MB, 10 dex,
+  tiga pustaka native termasuk `libandroidx.graphics.path.so`),
+  [ARM64 Linux host 49301711977](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301711977) success,
+  [F4 Android startup smoke 49301712030](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301712030) success
+  (debug API 26/35 + `minifiedSmoke` R8; anotasi: layar siap, ringkasan antrean cocok fixture,
+  v8→v9, skema tak dikenal, jalur DB terblokir + retry, landscape, pemasangan ulang, mapping R8).
+  Run sebelumnya pada merge commit `6457690` ([CI 49300742110](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49300742110),
+  [F4 49300742030](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49300742030)) **gagal** karena
+  dua baris `.semantics { selected = … }` di `Layout.kt`/`Chrome.kt` yang membayangi parameter luar
+  (`VAL_REASSIGNMENT`); diperbaiki dengan `this.selected` pada `9e53b32`.
+  `:app:testDebugUnitTest` dan `:core-designsystem:testDebugUnitTest` (14+4 tes JVM) ikut lulus di run hijau ini.
+  Tetap emulator x86_64, bukan perangkat ARM64 fisik.
 - [CATATAN] **Merge `main` (PR #27, F5 bootstrap dari sesi lain) sudah di-resolve** pada `main` = `7f3e452`: struktur build `main` dipertahankan (`android/build.gradle.kts` mem-pin AGP 9.5.3 + KGP/Compose 2.4.21, modul `:core-designsystem`), design system lengkap sesi ini (`Tokens/Chrome/Layout/Rows/Avatar.kt`) dipindahkan ke modul itu dalam paket yang sama `app.tgcloud.drive.design` beserta `ThemeTest`; kelas duplikat dari PR #27 (`TgCloudTheme`, `TgLikeButton`, `StorageStartupScreen`) dibuang karena layar produk sesi ini (`HomeScreen`/`HomeViewModel`) yang dipakai. CI retry tetap satu kebijakan (cermin + satu retry + exit 75), `expected_native_libs` tetap sumber tunggal daftar pustaka native, dan `tasks` build menyertakan `:core-designsystem:testDebugUnitTest`. Hasil run CI menyusul.
 - [HASIL-CI] Uji emulator Android untuk UI Compose **lulus** pada `3e7a7ac`: [F4 Android startup smoke 49275757666](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49275757666), dua job `x86-64-smoke` (debug dan minified/R8) **success**. Artefak: `tg-cloud-ui-screens-debug` (118954 byte), `tg-cloud-ui-screens-minifiedSmoke` (115200 byte), `f4-android-startup-report-api26-debug`, `f4-android-startup-report-api35-debug`, `f4-android-startup-report-api35-minifiedSmoke`.
   - Anotasi run membuktikan: layar siap + ringkasan antrean, fixture SQLite privat (kosong/terkirim/menunggu/sumber terblokir/perlu tinjauan), v8→v9 tanpa kehilangan job, skema tak dikenal tanpa retry, jalur DB terblokir → tidak tersedia tanpa crash, retry eksplisit membuka DB yang sama tanpa restart, landscape melayout ulang dengan data antrean tidak berubah, pemasangan ulang 1→1 di tempat, R8 mapping mempertahankan titik masuk UniFFI.
