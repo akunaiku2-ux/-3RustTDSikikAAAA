@@ -10,7 +10,7 @@
 
 [HASIL-CI] `63cc621088c675d8393fb00c99444cadeb10e7b5`: [CI 49250129378](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49250129378) **success** (`verify`, `android-debug`, `report`; artefak `tg-cloud-arm64-v8a-debug`, `ci-report`); [Linux ARM64 49250113497](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49250113497) **success**. [Smoke emulator 49252899254](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49252899254) pada `385d1d3`: **kedua varian success** (debug API 26/35 + upgrade fixture, `minifiedSmoke` R8). Kegagalan 429 Maven Central sebelumnya ditangani `ci/run-android-gradle.sh` dengan satu retry berjeda (diuji `ci/test-android-gradle-retry.sh`). Semua ini emulator x86_64, bukan perangkat ARM64 fisik. G-F3/G-F4 tetap terbuka; tidak ada login Telegram, transfer nyata, atau parity Compose.
 
-[HASIL-CI] Head PR final `ec7cba7`: semua pemeriksaan pada commit itu **success** — [CI 49253482453](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49253482453) (`verify`, `android-debug`, `report`), Linux ARM64, dan kedua varian `x86-64-smoke`.
+[HASIL-CI] Head PR final `HEADFULL`: semua pemeriksaan pada commit itu **success** — CI (`verify`, `android-debug`, `report`), Linux ARM64, dan kedua varian `x86-64-smoke`. Tautan run ada di percakapan PR dan halaman Actions branch ini.
 
 ## Sesi aktif — `arena/200b9864-3rusttdsikikaaaa`
 
