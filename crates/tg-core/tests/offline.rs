@@ -75,7 +75,11 @@ fn title_search_pages_are_scoped_literal_and_cursor_bounded()
     assert!(queue.search_titles_page(FIRST, "laporan", 120)?.is_empty());
     assert!(queue.search_titles_page(FIRST, "rahasia", 0)?.is_empty());
     assert_eq!(queue.search_titles_page(OTHER, "rahasia", 100)?.len(), 20);
-    assert!(queue.search_titles_page(FIRST, "laporan OR rahasia", 0)?.is_empty());
+    assert!(
+        queue
+            .search_titles_page(FIRST, "laporan OR rahasia", 0)?
+            .is_empty()
+    );
     assert!(queue.search_titles_page(FIRST, "   ", 0)?.is_empty());
     assert!(matches!(
         queue.search_titles_page(FIRST, "laporan", -1),
