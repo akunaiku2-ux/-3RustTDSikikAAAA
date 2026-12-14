@@ -14,7 +14,7 @@ pub use manifest::{
     publish_verified_cancellable,
 };
 pub use queue::{
-    FolderEntry, Job, JobState, Lease, Queue, QueueError, QueueOverview, RecoveryStep,
+    FolderDelete, FolderEntry, Job, JobState, Lease, Queue, QueueError, QueueOverview, RecoveryStep,
     SavedByteRange, SavedDownload, SavedDownloadError, SearchHit, SnapshotAudit, SnapshotIdle,
     SnapshotPolicy, SnapshotReferencePage, SnapshotTick, Space, TreePrune, UploadStep,
 };

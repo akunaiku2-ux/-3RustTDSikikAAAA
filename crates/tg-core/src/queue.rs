@@ -1,4 +1,5 @@
 mod download;
+mod folders;
 mod index;
 mod recovery;
 mod snapshot;
@@ -8,6 +9,7 @@ mod upload;
 mod worker;
 
 pub use download::{SavedByteRange, SavedDownload, SavedDownloadError};
+pub use folders::FolderDelete;
 pub use index::{FolderEntry, SearchHit};
 pub use recovery::RecoveryStep;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};

@@ -127,7 +127,7 @@ impl Queue {
     }
 }
 
-fn validate_title(space: Space, object: i64, title: &str) -> Result<(), QueueError> {
+pub(super) fn validate_title(space: Space, object: i64, title: &str) -> Result<(), QueueError> {
     if space.account <= 0
         || space.room <= 0
         || object <= 0
