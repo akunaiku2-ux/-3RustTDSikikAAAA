@@ -39,14 +39,14 @@ fi
 
 if [[ "$online" == true && "$first_status" == 1 ]] &&
     grep -Fq "Could not resolve all artifacts for configuration 'classpath'." "$log" &&
-    grep -Eq 'Could not (find|resolve) org\.jetbrains\.kotlin:kotlin-stdlib:2\.4\.0[.]([[:space:]]|$)' "$log" &&
+    grep -Eq 'Could not (find|resolve) org[.]jetbrains[.]kotlin:kotlin-stdlib:[0-9]+[.][0-9]+[.][0-9]+[.]?([[:space:]]|$)' "$log" &&
     ! grep -Eq '(^e:|Execution failed for task)' "$log"; then
     retry_args=("$@")
     if grep -Eiq 'status( code)?[[:space:]]+429([^0-9]|$)' "$log"; then
         echo '::warning title=Gradle dependency resolution::Kotlin stdlib classpath resolution was rate-limited; waiting 20 seconds before one retry without refreshing metadata'
         sleep 20
     else
-        echo '::warning title=Gradle dependency resolution::Kotlin stdlib 2.4.0 could not resolve on the buildscript classpath; retrying once with refreshed metadata'
+        echo '::warning title=Gradle dependency resolution::Kotlin stdlib could not resolve on the buildscript classpath; retrying once with refreshed metadata'
         retry_args=(--refresh-dependencies "$@")
     fi
     if run_gradle "$log.retry" "${retry_args[@]}"; then
