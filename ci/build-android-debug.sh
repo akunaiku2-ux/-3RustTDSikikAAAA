@@ -87,6 +87,16 @@ fi
 if [[ ${TG_ANDROID_MINIFIED_SMOKE:-0} == 1 ]]; then
     stage=verify-minified-variant
     mapping=android/app/build/outputs/mapping/minifiedSmoke/mapping.txt
+    if [[ ! -s "$mapping" ]]; then
+        # AGP 9.5 does not always copy the merged text mapping into outputs
+        # for APK-only builds; R8's own text output always exists after minify.
+        raw=android/app/build/intermediates/mapping/minifiedSmoke/minifyMinifiedSmokeWithR8/mapping.txt
+        if [[ -s "$raw" ]]; then
+            mapping=$raw
+        else
+            echo "::error title=R8 mapping::no text mapping anywhere; found: $(find android/app/build/intermediates/mapping android/app/build/outputs/mapping -name 'mapping*' -type f 2>/dev/null | paste -sd' ' -)"
+        fi
+    fi
     test -s "$mapping"
     # A debuggable build can retain names. Require R8 provenance rather than
     # assuming that a particular application class must have been renamed.

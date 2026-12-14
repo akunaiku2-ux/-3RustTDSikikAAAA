@@ -1,5 +1,6 @@
 plugins {
     id("com.android.application") version "9.5.3"
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 val buildAbi = providers.environmentVariable("TG_ANDROID_TEST_ABI").orElse("arm64-v8a").get()
@@ -48,6 +49,10 @@ android {
         kotlin.srcDir(layout.buildDirectory.dir("rust-kotlin").get().asFile)
         jniLibs.srcDir(layout.buildDirectory.dir("rust-libs").get().asFile)
     }
+
+    buildFeatures {
+        compose = true
+    }
 }
 
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
@@ -55,6 +60,11 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
 }
 
 dependencies {
+    implementation(project(":core-designsystem"))
     implementation(files(layout.buildDirectory.file("rust-deps/jna.aar").get().asFile))
-    implementation(files(layout.buildDirectory.file("rust-deps/coroutines.jar").get().asFile))
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }
