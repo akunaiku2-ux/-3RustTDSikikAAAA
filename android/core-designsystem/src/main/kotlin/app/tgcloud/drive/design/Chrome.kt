@@ -100,7 +100,7 @@ private fun DrawerRow(item: DrawerItem, selected: Boolean, theme: TgTheme, onCli
             .heightIn(min = theme.dimens.touchTarget)
             .background(if (selected) theme.colors.selectedRow else Color.Transparent)
             .clickable(enabled = item.enabled, role = Role.Tab, onClick = onClick)
-            .semantics { selected = selected }
+            .semantics { this.selected = selected }
             .padding(horizontal = theme.dimens.rowPaddingStart, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

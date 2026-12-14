@@ -225,7 +225,7 @@ fun TgFilterRow(
                     .clip(RoundedCornerShape(percent = 50))
                     .background(if (isSelected) theme.colors.accent else theme.colors.background)
                     .clickable(role = Role.Tab) { onSelect(index) }
-                    .semantics { selected = isSelected }
+                    .semantics { this.selected = isSelected }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
