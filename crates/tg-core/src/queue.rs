@@ -4,6 +4,7 @@ mod index;
 mod recovery;
 mod snapshot;
 mod status;
+mod sync;
 mod tree;
 mod upload;
 mod worker;
@@ -15,6 +16,7 @@ pub use recovery::RecoveryStep;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 pub use snapshot::{SnapshotAudit, SnapshotPolicy, SnapshotReferencePage};
 pub use status::QueueOverview;
+pub use sync::{SyncKind, SyncOp, SyncSummary};
 use std::path::Path;
 use std::sync::Arc;
 pub use tree::TreePrune;
@@ -118,7 +120,7 @@ impl Queue {
         let mut db = Connection::open(path)?;
         let schema = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = schema.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
-        if !(0..=9).contains(&version) {
+        if !(0..=10).contains(&version) {
             return Err(QueueError::UnsupportedSchema);
         }
         if version == 0 {
@@ -147,6 +149,9 @@ impl Queue {
         }
         if version <= 8 {
             schema.execute_batch(include_str!("queue/guarded-claim.sql"))?;
+        }
+        if version <= 9 {
+            schema.execute_batch(include_str!("queue/sync.sql"))?;
         }
         schema.commit()?;
         let mode = db.query_row("PRAGMA journal_mode = WAL", [], |row| {
