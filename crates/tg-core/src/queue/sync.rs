@@ -409,14 +409,7 @@ fn project(tx: &Transaction<'_>, space: Space, object: i64) -> Result<bool, Queu
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT (account, space, object) DO UPDATE SET
             title=excluded.title, parent=excluded.parent, is_folder=excluded.is_folder",
-        params![
-            space.account,
-            space.room,
-            object,
-            title,
-            parent,
-            is_folder
-        ],
+        params![space.account, space.room, object, title, parent, is_folder],
     )?;
     Ok(true)
 }

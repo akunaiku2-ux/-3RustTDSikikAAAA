@@ -4,8 +4,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tg_core::{Queue, QueueError, Space, SyncKind, SyncOp, SyncSummary};
 
-const FIRST: Space = Space { account: 1, room: 2 };
-const OTHER: Space = Space { account: 2, room: 2 };
+const FIRST: Space = Space {
+    account: 1,
+    room: 2,
+};
+const OTHER: Space = Space {
+    account: 2,
+    room: 2,
+};
 
 struct Scratch(PathBuf);
 
@@ -14,8 +20,7 @@ impl Scratch {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         loop {
             let index = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path =
-                std::env::temp_dir().join(format!("tg-sync-{}-{index}", std::process::id()));
+            let path = std::env::temp_dir().join(format!("tg-sync-{}-{index}", std::process::id()));
             match fs::create_dir(&path) {
                 Ok(()) => return Ok(Self(path)),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -99,7 +104,15 @@ fn applying_the_same_batch_in_any_order_yields_the_same_projection()
         let mut queue = Queue::open(&scratch.path().join("sync.db"))?;
         let ops: Vec<SyncOp> = order
             .iter()
-            .map(|&i| op(i as u8, batch[i].0, batch[i].1, batch[i].2, batch[i].3.clone()))
+            .map(|&i| {
+                op(
+                    i as u8,
+                    batch[i].0,
+                    batch[i].1,
+                    batch[i].2,
+                    batch[i].3.clone(),
+                )
+            })
             .collect();
         queue.apply_sync_ops(FIRST, &ops)?;
         snapshots.push(titles(&queue, FIRST)?);
@@ -170,10 +183,16 @@ fn rename_and_move_are_independent_fields_and_do_not_resurrect_a_delete()
     assert!(queue.search_titles(FIRST, "zombie")?.is_empty());
     // A Put with a higher clock than the tombstone is the only resurrection.
     queue.apply_sync_ops(FIRST, &[op(5, 51, 7, 1, put("Restored", false))])?;
-    assert_eq!(titles(&queue, FIRST)?, vec![(7, "Restored".to_string(), false)]);
+    assert_eq!(
+        titles(&queue, FIRST)?,
+        vec![(7, "Restored".to_string(), false)]
+    );
     // The ignored rename did not overwrite the newer title from the resurrection.
     queue.apply_sync_ops(FIRST, &[op(6, 46, 7, 3, rename("Older"))])?;
-    assert_eq!(titles(&queue, FIRST)?, vec![(7, "Restored".to_string(), false)]);
+    assert_eq!(
+        titles(&queue, FIRST)?,
+        vec![(7, "Restored".to_string(), false)]
+    );
     Ok(())
 }
 
@@ -234,7 +253,13 @@ fn an_invalid_operation_rolls_back_the_whole_batch_and_scope_stays_isolated()
         Err(QueueError::InvalidInput)
     ));
     assert!(matches!(
-        queue.apply_sync_ops(Space { account: 0, room: 2 }, &[]),
+        queue.apply_sync_ops(
+            Space {
+                account: 0,
+                room: 2
+            },
+            &[]
+        ),
         Err(QueueError::InvalidInput)
     ));
     // The same op_id and object in another account is a separate object.
@@ -278,8 +303,7 @@ fn frontier_survives_reopen_and_a_stale_replay_changes_nothing()
 }
 
 #[test]
-fn the_log_is_append_only_and_schema_moves_to_v10()
--> Result<(), Box<dyn std::error::Error>> {
+fn the_log_is_append_only_and_schema_moves_to_v10() -> Result<(), Box<dyn std::error::Error>> {
     let scratch = Scratch::create()?;
     let path = scratch.path().join("sync.db");
     let mut queue = Queue::open(&path)?;
