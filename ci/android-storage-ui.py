@@ -23,6 +23,16 @@ summary = {
                        "Antrean offline: sumber lokal perlu diperbaiki."),
     "review": ("Offline queue: a transfer needs review.", "Antrean offline: transfer perlu ditinjau."),
 }
+counts = {
+    "ready": ("Waiting: 0 · Previously active: 0 · Complete: 0 · Review: 0 · Source repair: 0",
+              "Menunggu: 0 · Tercatat aktif: 0 · Selesai: 0 · Tinjau: 0 · Perbaiki sumber: 0"),
+    "queued": ("Waiting: 1 · Previously active: 0 · Complete: 0 · Review: 0 · Source repair: 0",
+               "Menunggu: 1 · Tercatat aktif: 0 · Selesai: 0 · Tinjau: 0 · Perbaiki sumber: 0"),
+    "previously-active": ("Waiting: 0 · Previously active: 1 · Complete: 0 · Review: 0 · Source repair: 0",
+                          "Menunggu: 0 · Tercatat aktif: 1 · Selesai: 0 · Tinjau: 0 · Perbaiki sumber: 0"),
+    "review": ("Waiting: 1 · Previously active: 0 · Complete: 0 · Review: 1 · Source repair: 0",
+               "Menunggu: 1 · Tercatat aktif: 0 · Selesai: 0 · Tinjau: 1 · Perbaiki sumber: 0"),
+}
 retry_action = ("Retry opening storage", "Coba buka penyimpanan lagi")
 if mode == "unavailable":
     found = any(text.startswith(unavailable) for text in texts) and any(
@@ -38,7 +48,9 @@ elif mode == "unsupported-schema":
 else:
     found = any(text.startswith(ready) for text in texts) and any(
         text in summary[mode] for text in texts
-    ) and not any(text in retry_action for text in texts) and not any(
+    ) and any(text in counts[mode] for text in texts) and not any(
+        text in retry_action for text in texts
+    ) and not any(
         str(id_) in text for text in texts for id_ in range(83001, 83007)
     )
 raise SystemExit(not found)

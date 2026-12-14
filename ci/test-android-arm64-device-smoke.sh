@@ -37,6 +37,7 @@ case "$*" in
 <hierarchy rotation="0">
   <node package="app.tgcloud.drive" text="Penyimpanan lokal siap." />
   <node package="app.tgcloud.drive" text="Antrean offline: belum ada pekerjaan." />
+  <node package="app.tgcloud.drive" text="Menunggu: 0 · Tercatat aktif: 0 · Selesai: 0 · Tinjau: 0 · Perbaiki sumber: 0" />
 </hierarchy>
 XML
         ;;
