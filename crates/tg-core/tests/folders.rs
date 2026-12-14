@@ -355,3 +355,44 @@ fn folder_bridge_errors_map_without_ever_reporting_done() {
         FolderOpOutcome::CorruptState
     );
 }
+
+#[test]
+fn bridge_side_create_and_search_keep_pages_scoped_and_literal()
+-> Result<(), Box<dyn std::error::Error>> {
+    use tg_core::SearchHit;
+    let scratch = Scratch::create()?;
+    let path = scratch.path().join("folders.db");
+    let queue = Queue::open(&path)?;
+    queue.create_folder(FIRST, 1, None, "Laporan")?;
+    for id in 10..=20 {
+        queue.index_title(FIRST, id, "Laporan bulanan")?;
+    }
+    queue.index_title(OTHER, 10, "Laporan rahasia")?;
+    // Same name in the same scope: the existing row is kept, not duplicated.
+    assert!(matches!(
+        queue.create_folder(FIRST, 1, None, "Laporan baru"),
+        Err(QueueError::InvalidInput)
+    ));
+    let first = queue.search_titles_page(FIRST, "laporan", 0)?;
+    assert_eq!(first.len(), 12);
+    assert_eq!(first[0].object, 1);
+    assert_eq!(first[1].object, 10);
+    let second = queue.search_titles_page(FIRST, "laporan", 17)?;
+    assert_eq!(
+        second
+            .iter()
+            .map(|hit| hit.object)
+            .collect::<Vec<i64>>(),
+        [18, 19, 20]
+    );
+    // The query is literal, not FTS syntax: an OR cannot widen the result set.
+    assert!(
+        queue
+            .search_titles_page(FIRST, "laporan OR rahasia", 0)?
+            .is_empty()
+    );
+    assert_eq!(queue.search_titles_page(OTHER, "rahasia", 0)?.len(), 1);
+    let hit: SearchHit = queue.search_titles(FIRST, "bulanan")?.remove(0);
+    assert_eq!(hit.object, 10);
+    Ok(())
+}

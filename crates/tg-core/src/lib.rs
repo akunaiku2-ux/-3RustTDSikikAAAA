@@ -11,7 +11,7 @@ mod transfer;
 pub use bridge::{FolderPruneOutcome, FolderPruneResult, LocalStorageStatus, classify_prune};
 pub use byte_range::{ByteRangeError, ByteSelection, PartSlice};
 pub use folders_bridge::{
-    FolderChildren, FolderDeleteResult, FolderNode, FolderOpOutcome, FolderPath,
+    FolderChildren, FolderDeleteResult, FolderNode, FolderOpOutcome, FolderPath, TitleMatches,
     classify_folder_error,
 };
 pub use manifest::{

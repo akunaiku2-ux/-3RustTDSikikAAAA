@@ -5,7 +5,7 @@
 //! maps panics and storage errors onto one small enum: the Android caller never
 //! sees a path, a SQLite error, or an unwinding panic.
 
-use crate::{FolderDelete, FolderEntry, Queue, QueueError, Space};
+use crate::{FolderDelete, FolderEntry, Queue, QueueError, SearchHit, Space};
 use std::path::Path;
 
 /// Shared outcome for single-row folder mutations.
@@ -36,6 +36,13 @@ pub struct FolderChildren {
     pub outcome: FolderOpOutcome,
     pub entries: Vec<FolderNode>,
     pub is_folder: Vec<bool>,
+}
+
+/// One page of literal title matches for a search field. At most 50 hits.
+#[derive(uniffi::Record, Debug, Eq, PartialEq)]
+pub struct TitleMatches {
+    pub outcome: FolderOpOutcome,
+    pub hits: Vec<FolderNode>,
 }
 
 /// Root-first chain used for a breadcrumb. Empty unless the outcome is `Done`.
@@ -89,6 +96,16 @@ fn nodes(entries: Vec<FolderEntry>) -> (Vec<FolderNode>, Vec<bool>) {
 
 fn scope(account: i64, room: i64) -> Space {
     Space { account, room }
+}
+
+fn hits(entries: Vec<SearchHit>) -> Vec<FolderNode> {
+    entries
+        .into_iter()
+        .map(|hit| FolderNode {
+            object: hit.object,
+            title: hit.title,
+        })
+        .collect()
 }
 
 /// One page (at most 50) of direct children. `parent` is `None` for the root; pass
@@ -199,6 +216,50 @@ pub async fn folder_path(
         Err(outcome) => FolderPath {
             outcome,
             folders: Vec::new(),
+        },
+    }
+}
+
+/// Create a folder under an existing folder, or at the root with `None`. The object
+/// ID is supplied by the caller (a remote object ID once sync exists); an existing
+/// row with the same ID is left unchanged and refused.
+#[uniffi::export]
+pub async fn create_folder(
+    database_path: String,
+    account: i64,
+    room: i64,
+    object: i64,
+    parent: Option<i64>,
+    title: String,
+) -> FolderOpOutcome {
+    match with_queue(&database_path, |queue| {
+        queue.create_folder(scope(account, room), object, parent, &title)
+    }) {
+        Ok(()) => FolderOpOutcome::Done,
+        Err(outcome) => outcome,
+    }
+}
+
+/// One page (at most 50) of literal title matches within a space. Pass zero for the
+/// first page, then the last returned object ID; pages are not a snapshot.
+#[uniffi::export]
+pub async fn search_titles(
+    database_path: String,
+    account: i64,
+    room: i64,
+    query: String,
+    after: i64,
+) -> TitleMatches {
+    match with_queue(&database_path, |queue| {
+        queue.search_titles_page(scope(account, room), &query, after)
+    }) {
+        Ok(found) => TitleMatches {
+            outcome: FolderOpOutcome::Done,
+            hits: hits(found),
+        },
+        Err(outcome) => TitleMatches {
+            outcome,
+            hits: Vec::new(),
         },
     }
 }
