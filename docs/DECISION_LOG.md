@@ -26,3 +26,15 @@
 - 2026-12-14 — Prune folder kosong bersarang hanya untuk folder yang terjangkau dari akar lewat baris folder; folder yatim/siklus/lintas-scope dilaporkan sebagai `inconsistent_folders` dan tidak diperbaiki otomatis, file tidak pernah dihapus atau dipindah, dan folder tingkat akar dipertahankan.
 - 2026-12-14 — Pembacaan part dan rentang mengulang `Interrupted` dengan memeriksa pembatalan pada setiap percobaan; error I/O lain tetap gagal, dan I/O yang sedang terblokir tetap tidak bisa diinterupsi.
 - 2026-12-14 — Tambah pagination pencarian lokal berdasarkan object ID tanpa mengubah perilaku API halaman pertama atau skema; cursor terikat secara kontraktual pada scope dan query yang sama, bukan snapshot.
+
+## 2026-12-14 — Prune folder diekspor ke Android dan kegagalannya tidak samar
+
+`prune_empty_folders` kini dipanggil aplikasi saat storage siap, bukan hanya tersedia di Rust. Hasil dipetakan oleh fungsi murni `classify_prune` agar `InvalidInput`, `UnsupportedSchema`, dan error storage tidak pernah dilaporkan sebagai sukses; hitungan hanya terisi saat transaksi commit. Pemanggilan ini idempoten dan tidak menghapus file, jadi aman dijalankan tiap startup dan setelah aksi hapus folder nanti.
+
+## 2026-12-14 — Laporan kegagalan CI harus memuat penyebab Gradle
+
+Laporan `ci-feedback` untuk build Gradle sempat berupa blok kode kosong karena filter baris hanya mengenal format Rust. Penyaring dipisah ke `ci/sanitize-failure-log.sh`, menyalin blok "* What went wrong" Gradle apa adanya, dan diuji fixture. Redaksi juga membuang query string URL karena laporan bersifat publik. Aturan ini berlaku untuk semua gate, bukan hanya Rust.
+
+## 2026-12-14 — Paritas string diperiksa di host sebelum lint
+
+Lint gagal pada `MissingTranslation` hanya setelah Gradle penuh berjalan dan artefak laporannya tidak selalu dapat diunduh. `ci/test-android-strings.py` membandingkan himpunan nama string dan placeholder antara `values` dan setiap `values-*` di `verify`, sehingga kekurangan terjemahan disebut dalam hitungan detik. Panduan `ci/gradle-diagnostic.py` juga menyebut id aturan lint dan lokasinya.
