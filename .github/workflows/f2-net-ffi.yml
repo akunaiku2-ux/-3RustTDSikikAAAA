@@ -2,14 +2,14 @@ name: F2 loopback runtime
 on:
   workflow_dispatch:
   push:
-    branches: ['arena/**']
-    paths: ['spikes/net-ffi/http/**', 'spikes/net-ffi/run.sh', '.github/workflows/f2-net-ffi.yml']
+    branches: [main]
+    paths: ['spikes/net-ffi/http/**', 'spikes/net-ffi/run.sh']
 
 permissions:
   contents: read
 
 concurrency:
-  group: f2-net-ffi-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -25,6 +25,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: probe-http-${{ matrix.kind }}-android-arm64-ndk29
+          cache-bin: false
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          workspaces: spikes/net-ffi/http -> target
       - env:
           PROBE: ${{ matrix.kind }}
         run: time bash spikes/net-ffi/run.sh "$PROBE"

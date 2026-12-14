@@ -2,11 +2,15 @@ name: F2 offline probes
 on:
   workflow_dispatch:
   push:
-    branches: ['arena/**']
-    paths: ['spikes/f2/**', '.github/workflows/f2-probes.yml', 'rust-toolchain.toml']
+    branches: [main]
+    paths: ['spikes/f2/**', 'rust-toolchain.toml']
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   native-inputs:
@@ -38,9 +42,6 @@ jobs:
 
   rust-probe:
     name: Probe ${{ matrix.candidate }}
-    concurrency:
-      group: f2-rust-${{ github.ref }}-${{ matrix.candidate }}
-      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -51,6 +52,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: probe-f2-${{ matrix.candidate }}-android-arm64-ndk29
+          cache-bin: false
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          workspaces: spikes/f2/${{ matrix.candidate }} -> target
       - env:
           CANDIDATE: ${{ matrix.candidate }}
         run: time bash spikes/f2/probe-rust.sh "$CANDIDATE"

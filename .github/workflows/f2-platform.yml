@@ -2,14 +2,14 @@ name: F2 Android platform emulator
 on:
   workflow_dispatch:
   push:
-    branches: ['arena/**']
-    paths: ['spikes/platform/**', '.github/workflows/f2-platform.yml']
+    branches: [main]
+    paths: ['spikes/platform/**']
 
 permissions:
   contents: read
 
 concurrency:
-  group: f2-platform-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -20,6 +20,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The build script still verifies and runs the pinned Gradle distribution.
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+          gradle-home-cache-includes: caches
+          dependency-graph: disabled
+          build-scan-publish: false
       - run: bash spikes/platform/run.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
