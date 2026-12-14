@@ -74,7 +74,20 @@ jobs:
           key: host-linux-x64
           cache-bin: false
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      - name: Format, lint, test and compile Rust
+      - name: Check Rust formatting
+        run: |
+          set -uo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if cargo fmt --all --check 2>&1 | tee /tmp/fmt.log; then
+            exit 0
+          fi
+          { echo '## Rustfmt drift'; echo '```'; cat /tmp/fmt.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^Diff in ' /tmp/fmt.log | head -10 | while IFS= read -r line; do
+            echo "::error title=Rustfmt::${line}"
+          done
+          exit 1
+
+      - name: Lint, test and compile Rust
         run: |
           set -uo pipefail
           log=$(mktemp)
@@ -85,8 +98,7 @@ jobs:
           # command's status and hide a failing clippy or test.
           export PATH="$HOME/.cargo/bin:$PATH"
           status=0
-          for step in 'cargo fmt --all --check' \
-                      'cargo clippy --workspace --all-targets --locked -- -D warnings' \
+          for step in 'cargo clippy --workspace --all-targets --locked -- -D warnings' \
                       'cargo test --workspace --locked' \
                       'cargo build --workspace --locked'; do
             eval "$step" 2>&1 | tee -a "$log"

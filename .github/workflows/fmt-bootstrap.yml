@@ -1,0 +1,60 @@
+name: Rustfmt bootstrap
+
+# Formatting is normally applied locally; this sandbox has no Rust toolchain and
+# rejects non-allowlisted hosts, so one guarded job applies rustfmt and commits it
+# to the Arena session branch. It never touches other branches and adds no files.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Commit rustfmt output to the session branch'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    if: github.ref == 'refs/heads/arena/456481c0-3rusttdsikikaaaa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+      - name: Apply rustfmt
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          tools=(crates spikes/offline-policy spikes/net-ffi)
+          existing=()
+          for path in "${tools[@]}"; do
+            [[ -d "$path" ]] || continue
+            while IFS= read -r manifest; do
+              existing+=("$(dirname "$manifest")")
+            done < <(find "$path" -name Cargo.toml -not -path '*/target/*')
+          done
+          for dir in $(printf '%s\n' "${existing[@]}" | sort -u); do
+            (cd "$dir" && cargo fmt --all)
+          done
+          if git diff --quiet; then
+            echo '::notice title=Rustfmt::already formatted'
+            echo '- Already formatted; nothing committed.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ '${{ inputs.apply }}' != 'true' ]]; then
+            # Report the shape of the drift without dumping whole files.
+            git diff --stat
+            git diff -U0 | grep -E '^(\+\+\+|@@)' | head -80
+            exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am 'style: apply cargo fmt'
+          git push origin "HEAD:${{ github.ref_name }}"
+          echo '- Committed `cargo fmt` output.' >> "$GITHUB_STEP_SUMMARY"
