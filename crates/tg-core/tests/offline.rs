@@ -576,9 +576,7 @@ fn prune_keeps_orphaned_folders_and_reports_them() -> Result<(), Box<dyn std::er
 
 #[test]
 fn prune_outcome_maps_to_a_bridge_result_without_counting_a_failed_call() {
-    use tg_core::{
-        FolderPruneOutcome, FolderPruneResult, QueueError, TreePrune, classify_prune,
-    };
+    use tg_core::{FolderPruneOutcome, FolderPruneResult, QueueError, TreePrune, classify_prune};
     let zeroed = |outcome| FolderPruneResult {
         outcome,
         folders_removed: 0,
