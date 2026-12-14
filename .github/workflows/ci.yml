@@ -88,7 +88,8 @@ jobs:
         run: |
           set -o pipefail
           if ! cargo fmt --all --check > rust-fmt.log 2>&1; then
-            python3 ci/rust-diagnostic.py --diff rust-fmt.log
+            # The diff can exceed what one annotation may carry; keep the first hunks readable.
+            python3 ci/rust-diagnostic.py --diff rust-fmt.log | head -2
             exit 1
           fi
           for step in clippy test build; do
