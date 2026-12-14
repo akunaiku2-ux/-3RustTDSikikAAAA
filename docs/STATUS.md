@@ -2,6 +2,18 @@
 
 ## Sesi `arena/456481c0-3rusttdsikikaaaa`
 
+**Irisan terbaru — oplog sinkronisasi offline (skema v10, head `9441cdc`):**
+
+- **Skema v10** (`crates/tg-core/src/queue/sync.sql`): `sync_ops` (log append-only per akun/ruang, `UNIQUE(account,space,op_id)`, trigger menolak UPDATE kolom identitas dan semua DELETE), `sync_fields` (cap waktu LWW per field: judul, induk, presence/tombstone), `sync_objects` (menetapkan file vs folder), `sync_checkpoints` (frontier per writer). `Queue::open` memigrasikan v0–v9 → v10 dalam transaksi yang sama.
+- **`Queue::apply_sync_ops(space, &[SyncOp])`**: satu transaksi per batch; idempoten per `op_id`; hasil tidak bergantung urutan kedatangan (total order `(hlc, writer)`, seri pada clock sama dimenangkan byte writer lebih tinggi); `Rename` dan `Move` adalah field terpisah sehingga tidak saling menimpa; `Delete` menulis tombstone `present=0` sehingga rename basi tidak bisa menghidupkan objek lagi — hanya `Put` dengan clock lebih tinggi yang bisa; proyeksi ditulis ke tabel `entries` yang sudah ada sehingga folder, pencarian FTS, dan `prune_empty_folders` bekerja pada baris hasil sinkron. Op yang tidak valid membatalkan seluruh batch tanpa mengonsumsi `op_id`. `SyncSummary { applied, superseded, duplicates, projected }`, `Queue::sync_frontier(space, writer)`.
+- **Tes** `crates/tg-core/tests/sync.rs` (8 tes): empat urutan batch berbeda menghasilkan proyeksi identik, duplikat tidak mengubah apa pun, tie-break deterministik terlepas dari urutan, rename/move independen + tombstone, folder+anak+search+prune, batch tidak valid rollback dan `op_id` tidak terpakai, frontier lintas reopen dan replay basi tidak mundur, log tidak bisa diubah/dihapus + `user_version=10`, batch kosong no-op.
+- **Fixture migrasi Android** `ci/android-v8-fixture.py` kini memverifikasi v10 (setelah `guarded-claim` + `sync`); smoke tetap lulus anotasi `v8 job, checkpoint, lease and cooldown preserved on v10 startup and reopen`.
+- **Sisa `ci-feedback`** sudah otomatis bersih: 29 laporan numerik, 0 penanda probe.
+
+[HASIL-CI] `9441cdc`: [CI 49290365355](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49290365355) **success** (`verify` termasuk 8 tes sync, `android-debug`, `report`); [ARM64 Linux 49290038255](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49290038255) **success**; [F4 smoke 49290038269](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49290038269) attempt 1 gagal di UI picker (`file-picker-readable`, flaky emulator) lalu attempt 2 **success** kedua varian. Tetap emulator x86_64/host, bukan perangkat ARM64 fisik. String/adapter Telegram, UI Compose, dan replay dari channel nyata tetap belum ada — G-F3/G-F4 terbuka.
+
+**Catatan bukti penanda:** step `Lint, test and compile Rust` yang gagal sekarang benar-benar mempublikasikan laporan ke `ci-feedback` (mis. run 49289139914 berisi error clippy + baris `sync.rs:126`), karena loop gate menangkap status lewat `if` di bawah `bash -e`.
+
 **Irisan lanjutan (head `ba1f357`):**
 
 - **Operasi pohon folder di Rust** (`crates/tg-core/src/queue/folders.rs`): `delete_folder` menghapus baris folder dan memindahkan anak langsungnya ke induk (anak tidak pernah dihapus); menolak induk yatim/self-parent; me-rebuild indeks judul karena `entries` hanya punya trigger insert/update. `move_folder` menolak self-move, turunan, dan induk lintas-scope/lintas-akun; langkah naik dibatasi `MAX_DEPTH`. `rename_entry` menjaga pencarian per-scope. `folder_path` mengembalikan rantai akar→folder dan menolak rantai sebagian/loop.

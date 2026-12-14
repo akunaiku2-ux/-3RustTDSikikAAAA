@@ -50,3 +50,7 @@ Operasi folder diekspor lewat `folders_bridge.rs` supaya permukaan status penyim
 ## 2026-12-14 — Kegagalan Rust di CI harus meninggalkan `rust-failure.log`
 
 Runner menjalankan step dengan `bash -e`, jadi `eval` yang gagal menghentikan step sebelum log ditulis; perbaikan loop gate memakai kondisi `if` agar `FAILED_GATE` dan `ci-feedback` terisi. Ini menutup penyebab "exit code 101 tanpa pesan" yang berulang di beberapa sesi.
+
+## 2026-12-14 — Oplog offline v10 memakai LWW per field dengan tombstone eksplisit
+
+Skema v10 menambah `sync_ops/sync_fields/sync_objects/sync_checkpoints` dan `Queue::apply_sync_ops`. Keputusan yang mengikat implementasi berikutnya: (1) log append-only (trigger menolak update identitas dan delete), idempoten per `op_id`; (2) konvergensi lewat total order `(hlc, writer)`, bukan wall-clock atau urutan datang; (3) `Rename` dan `Move` field terpisah sehingga tidak saling menimpa; (4) `Delete` menulis tombstone presence, dan hanya `Put` dengan clock lebih tinggi yang bisa menghidupkan objek; (5) proyeksi masuk ke `entries` supaya FTS/folder/prune yang ada langsung berlaku; (6) batch dengan satu op tidak valid ditolak utuh tanpa mengonsumsi `op_id`. Ini format internal, belum kompatibilitas eksternal; adapter kanal Telegram dan GC tombstone tetap belum ada.
