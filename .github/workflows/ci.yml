@@ -111,23 +111,24 @@ jobs:
           for step in 'cargo clippy --workspace --all-targets --locked -- -D warnings' \
                       'cargo test --workspace --locked' \
                       'cargo build --workspace --locked'; do
-            eval "$step" 2>&1 | tee -a "$log"
-            status=${PIPESTATUS[0]}
-            echo "- \`${step}\`: exit ${status}"
+            eval "$step" > "$log" 2>&1
+            status=$?
+            echo "- gate \`${step}\`: exit ${status}" >> "$GITHUB_STEP_SUMMARY"
             (( status == 0 )) || break
           done
           if (( status != 0 )); then
-            {
-              echo '## Rust failure summary'
+            # Bounded excerpts only: enough context for a reviewer, no whole-file dumps.
+            { echo '## Rust failure summary'; echo '```' 
+              grep -n -E '(^error(\[[A-Z0-9]+\])?:|^warning: .*unused|offending lines|^test result: FAILED|^---- .* stdout ----|^thread .* panicked)' "$log" | head -30
               echo '```'
-              grep -E -m 40 '^(error(\[[A-Z0-9]+\])?:|test result:|failures:|---- .* stdout ----|thread .* panicked)' "$log" || true
+              echo '<details><summary>First diagnostics</summary>'
               echo '```'
+              sed -n '1,60p' "$log"
+              echo '```'
+              echo '</details>'
             } >> "$GITHUB_STEP_SUMMARY"
-            grep -E -m 10 '^error(\[[A-Z0-9]+\])?:' "$log" | while IFS= read -r line; do
+            grep -m 10 -E '^error(\[[A-Z0-9]+\])?: ' "$log" | while IFS= read -r line; do
               echo "::error title=Rust::${line}"
-            done
-            grep -E -m 10 '^(---- .* stdout ----|thread .* panicked)' "$log" | while IFS= read -r line; do
-              echo "::error title=Rust test::${line}"
             done
             exit "$status"
           fi
