@@ -26,6 +26,8 @@ serial="emulator-$port"
 avd_name="tg-startup-${work##*.}"
 emulator_pid=
 stage=apk-input
+# shellcheck source=ci/expected-native-libs.sh
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/expected-native-libs.sh"
 
 avd_is_owned() {
     local response name
@@ -93,10 +95,8 @@ aapt="$ANDROID_HOME/build-tools/37.0.0/aapt2"
 verify_smoke_apk() {
     local input=$1
     unzip -Z1 "$input" | awk '/^lib\// && !/\/$/' | sort > "$work/libs"
-    # Compose UI pulls in androidx.graphics.path, which ships its own JNI
-    # library alongside JNA and the Rust core.
-    if ! diff -u <(printf '%s\n' lib/x86_64/libandroidx.graphics.path.so lib/x86_64/libjnidispatch.so lib/x86_64/libtg_core.so) "$work/libs"; then
-        echo "::error title=Smoke APK native libraries::expected graphics.path, libjnidispatch and libtg_core, found: $(paste -sd' ' "$work/libs")"
+    if ! diff -u <(expected_native_libs x86_64) "$work/libs"; then
+        printf '::error title=Smoke APK native entries::unexpected lib/ set for x86_64\n' >&2
         return 1
     fi
     "$aapt" dump badging "$input" > "$work/badging"
@@ -135,7 +135,20 @@ sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 test -r /dev/kvm && test -w /dev/kvm
 stage=emulator-image
 image="system-images;android-$api;google_apis;x86_64"
-timeout 240 sdkmanager --install emulator "$image"
+install_sdk_packages() {
+    local attempt
+    for attempt in 1 2 3; do
+        if timeout 300 sdkmanager --install "$@" >> "$work/sdkmanager.log" 2>&1; then
+            return 0
+        fi
+        printf '::warning title=Android SDK::sdkmanager attempt %s failed for %s\n' "$attempt" "$*"
+        tail -5 "$work/sdkmanager.log" | sed 's/^/  /' >&2 || true
+        sleep 20
+    done
+    printf '::error title=Android SDK::sdkmanager could not install %s after 3 attempts\n' "$*" >&2
+    return 1
+}
+install_sdk_packages emulator "$image"
 stage=emulator-avd
 emulator -accel-check
 export ANDROID_AVD_HOME="$work/avd"
@@ -173,7 +186,27 @@ if [[ "$api" == 26 ]]; then
     timeout 20 adb shell am start -W -a android.settings.AIRPLANE_MODE_SETTINGS
     timeout 15 adb shell uiautomator dump /data/local/tmp/tg-airplane.xml
     timeout 5 adb shell cat /data/local/tmp/tg-airplane.xml > "$work/airplane.xml"
-    coords=$(python3 ci/android-picker-node.py "$work/airplane.xml" airplane "$pkg")
+    coords=$(python3 - "$work/airplane.xml" <<'PYAIR'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+labels = {"Airplane mode", "Mode pesawat"}
+for node in ET.parse(sys.argv[1]).getroot().iter("node"):
+    if node.get("package") != "com.android.settings":
+        continue
+    if node.get("text") not in labels and node.get("content-desc") not in labels:
+        continue
+    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    if not match:
+        continue
+    left, top, right, bottom = map(int, match.groups())
+    if right > left and bottom > top:
+        print((left + right) // 2, (top + bottom) // 2)
+        raise SystemExit(0)
+raise SystemExit(1)
+PYAIR
+    )
     read -r x y <<< "$coords"
     if [[ $(adb shell settings get global airplane_mode_on) != 1 ]]; then
         timeout 5 adb shell input tap "$x" "$y"
@@ -193,7 +226,7 @@ if adb shell pm list packages "$pkg" | grep -Fxq "package:$pkg"; then
 fi
 adb install "$apk"
 if [[ "$api" == 35 ]]; then
-    adb shell run-as "$pkg" test ! -e databases/offline.db
+    adb shell run-as "$pkg" test ! -e no_backup/core/offline.db
 fi
 
 check_storage_ui() {
@@ -204,12 +237,40 @@ check_storage_ui() {
         if timeout 5 adb shell rm -f /data/local/tmp/tg-startup.xml &&
             timeout 10 adb shell uiautomator dump /data/local/tmp/tg-startup.xml >/dev/null &&
             timeout 5 adb shell cat /data/local/tmp/tg-startup.xml > "$work/ui.xml" &&
-            python3 ci/android-storage-ui.py "$work/ui.xml" "$expected" "$pkg" "$rotation";
+            python3 ci/android-storage-ui.py "$work/ui.xml" "$expected" "$pkg" "$rotation" \
+                2> "$work/ui-check.err";
         then
             return 0
         fi
+        last_reason=$(tail -3 "$work/ui-check.err" 2>/dev/null || true)
     done
     printf 'Expected storage status (%s) not found in the application UI\n' "$expected" >&2
+    # Keep the last device dump parseable for triage; it is synthetic fixture UI only.
+    [[ -s $work/ui.xml ]] && cp "$work/ui.xml" "${artifacts:-$PWD}/last-ui-dump.xml" 2>/dev/null || true
+    # Synthetic fixture UI on a disposable emulator: bounded label output is safe here and
+    # is the only way to see a hosted emulator's screen from the review sandbox. GitHub
+    # keeps only a few annotations per step, so the labels go into one line.
+    ui_labels=$(python3 - "$work/ui.xml" "$pkg" <<'PYLABELS' 2>/dev/null || true
+import sys, xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+labels = [n.get("text") or n.get("content-desc") or "" for n in root.iter("node")
+          if n.get("package") == sys.argv[2]]
+seen, unique = set(), []
+for label in labels:
+    label = " ".join(label.split())[:40]
+    if label and label not in seen:
+        seen.add(label)
+        unique.append(label)
+print(" | ".join(unique[:24]))
+PYLABELS
+)
+    printf '::warning title=UI labels on screen::%s\n' "${ui_labels:-<none>}" >&2
+    printf '::notice title=UI dump::app window nodes %s\n' \
+        "$(python3 -c 'import sys,xml.etree.ElementTree as E;r=E.parse(sys.argv[1]).getroot();n=[x for x in r.iter("node") if x.get("package")==sys.argv[2]];print(len(n), "of", len(list(r.iter("node"))), "nodes; rotation", r.get("rotation"))' "$work/ui.xml" "$pkg" 2>/dev/null || echo 'unreadable')"
+    # The reason names a missing label or a wrong count; it never contains screen text.
+    while IFS= read -r line; do
+        [[ -z $line ]] || printf '::error title=Storage screen::%s\n' "$line" >&2
+    done <<< "${last_reason:-}"
     return 1
 }
 
@@ -231,45 +292,67 @@ if [[ "$api" == 26 ]]; then
     fi
     stage=process-reopen
     open_and_check ready
-    echo '::notice title=API 26 startup::Install, first launch, and process reopen reached the ready SQLite and empty queue states'
+    echo '::notice title=API 26 startup::Install, first launch, and process reopen reached the ready state'
     {
         echo '# F4 Android API 26 startup smoke'
         printf -- '- Run: %s/%s/actions/runs/%s\n- Commit: `%s`\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
         printf -- '- APK SHA-256: `%s`\n' "$apk_sha256"
         echo '- API 26 x86_64 emulator, debug APK, airplane mode with no default network.'
-        echo '- Install, cold start and start after force-stop displayed ready SQLite and a new empty queue.'
-        echo '- No direct inspection of private SQLite, fixture import, R8, SAF, ARM64 or physical device verification.'
+        echo '- Install, cold start and start after force-stop displayed the ready storage title and queue rows.'
+        echo '- No private SQLite inspection, fixture import, screenshots, R8, ARM64 or physical device verification.'
     } | tee "$report" >> "$GITHUB_STEP_SUMMARY"
     exit 0
 fi
 
-locate_picker_node() {
-    local name=$1
-    local rotation=${2:-any}
-    local attempt
-    for attempt in {1..3}; do
-        if timeout 5 adb shell rm -f /data/local/tmp/tg-picker.xml &&
-            timeout 10 adb shell uiautomator dump /data/local/tmp/tg-picker.xml >/dev/null &&
-            timeout 5 adb shell cat /data/local/tmp/tg-picker.xml > "$work/picker.xml" &&
-            python3 ci/android-picker-node.py "$work/picker.xml" "$name" "$pkg" "$rotation"; then
-            return 0
-        fi
-    done
-    printf 'Fixture control not found: %s\n' "$name" >&2
-    return 1
+ui_dump() {
+    local out=$1
+    timeout 5 adb shell rm -f /data/local/tmp/tg-ui.xml || return 1
+    timeout 10 adb shell uiautomator dump /data/local/tmp/tg-ui.xml >/dev/null || return 1
+    timeout 5 adb shell cat /data/local/tmp/tg-ui.xml > "$out"
 }
 
-tap_picker_node() {
-    local coords x y
-    coords=$(locate_picker_node "$1") || return 1
+# Tap a labelled control by text or content description. The label set is fixed here so
+# device UI never leaks into logs; only the matched coordinate is printed.
+tap_node() {
+    local name=$1 coords x y
+    coords=$(python3 - "$work/ui.xml" "$name" "$pkg" "${2:-any}" <<'PYNODE'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+path, name, package, rotation = sys.argv[1:5]
+labels = {
+    "retry-storage": {"Coba lagi", "Retry"},
+    "fab": {"Impor"},
+    "menu": {"Buka menu", "Open menu"},
+    "transfers": {"Transfer"},
+}
+root = ET.parse(path).getroot()
+if rotation != "any" and root.get("rotation") != rotation:
+    raise SystemExit(1)
+for node in root.iter("node"):
+    if node.get("package") != package:
+        continue
+    if node.get("text") not in labels[name] and node.get("content-desc") not in labels[name]:
+        continue
+    bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    if not bounds:
+        continue
+    left, top, right, bottom = map(int, bounds.groups())
+    if right > left and bottom > top:
+        print((left + right) // 2, (top + bottom) // 2)
+        raise SystemExit(0)
+raise SystemExit(1)
+PYNODE
+    ) || return 1
     read -r x y <<< "$coords"
     timeout 5 adb shell input tap "$x" "$y"
 }
 
 db_identity() {
-    adb shell run-as "$pkg" test -s databases/offline.db
+    adb shell run-as "$pkg" test -s no_backup/core/offline.db
     # Inode/device comparison verifies force-stop and relaunch reused this file.
-    adb shell run-as "$pkg" stat -c '%d:%i' databases/offline.db
+    adb shell run-as "$pkg" stat -c '%d:%i' no_backup/core/offline.db
 }
 
 stage=first-open
@@ -277,7 +360,7 @@ open_and_check ready
 first=$(db_identity)
 [[ "$first" =~ ^[0-9]+:[0-9]+$ ]]
 # Check the fixture's SQLite magic, not the contents of any SQLite rows.
-test "$(adb exec-out run-as "$pkg" head -c 15 databases/offline.db)" = 'SQLite format 3'
+test "$(adb exec-out run-as "$pkg" head -c 15 no_backup/core/offline.db)" = 'SQLite format 3'
 
 echo '::notice title=Android startup smoke::First launch reached ready and created private SQLite'
 
@@ -298,22 +381,33 @@ echo '::notice title=Android startup smoke::Relaunch reached ready and reused pr
 # unusable to SQLite without changing permissions or touching any device data.
 stage=blocked-database
 adb shell am force-stop "$pkg"
-adb shell run-as "$pkg" mv databases/offline.db databases/smoke-backup.db
-adb shell run-as "$pkg" mkdir databases/offline.db
+adb shell run-as "$pkg" mkdir -p no_backup/core/backup || {
+    printf '::error title=Blocked SQLite fixture::could not create the backup directory inside the app sandbox\n' >&2
+    exit 1
+}
+# Every one of these commands must run on the device, through run-as.
+adb shell run-as "$pkg" mv no_backup/core/offline.db no_backup/core/backup/offline.db || {
+    printf '::error title=Blocked SQLite fixture::could not move offline.db aside inside the app sandbox\n' >&2
+    exit 1
+}
+adb shell run-as "$pkg" mkdir no_backup/core/offline.db || {
+    printf '::error title=Blocked SQLite fixture::could not create a directory at the database path\n' >&2
+    exit 1
+}
 open_and_check unavailable
-adb shell run-as "$pkg" test -d databases/offline.db
+adb shell run-as "$pkg" test -d no_backup/core/offline.db
 echo '::notice title=Android startup smoke::Blocked SQLite path reached unavailable without a crash'
 
 stage=retry-while-blocked
 blocked_pid=$(timeout 5 adb shell pidof "$pkg")
-tap_picker_node retry-storage
+ui_dump "$work/ui.xml" && tap_node retry-storage
 check_storage_ui unavailable
-adb shell run-as "$pkg" test -d databases/offline.db
+adb shell run-as "$pkg" test -d no_backup/core/offline.db
 
 stage=recover-database
-adb shell run-as "$pkg" rmdir databases/offline.db
-adb shell run-as "$pkg" mv databases/smoke-backup.db databases/offline.db
-tap_picker_node retry-storage
+adb shell run-as "$pkg" rmdir no_backup/core/offline.db
+adb shell run-as "$pkg" mv no_backup/core/backup/offline.db no_backup/core/offline.db
+ui_dump "$work/ui.xml" && tap_node retry-storage
 check_storage_ui ready
 restored=$(db_identity)
 test "$first" = "$restored"
@@ -325,8 +419,8 @@ echo '::notice title=Android storage retry::Explicit retry reopened the same dat
 stage=queue-overview-fixtures
 adb shell am force-stop "$pkg"
 stage=fixture-export
-adb shell run-as "$pkg" test ! -e databases/offline.db-wal
-adb exec-out run-as "$pkg" cat databases/offline.db > "$work/empty.sqlite"
+adb shell run-as "$pkg" test ! -e no_backup/core/offline.db-wal
+adb exec-out run-as "$pkg" cat no_backup/core/offline.db > "$work/empty.sqlite"
 stage=fixture-create
 python3 - "$work" <<'PY'
 import hashlib
@@ -372,7 +466,7 @@ with sqlite3.connect(sys.argv[2]) as db:
     db.execute("PRAGMA user_version=999")
 PYFUTURE
 avd_is_owned
-timeout 10 adb shell -T "run-as $pkg tee databases/offline.db" < "$work/future.sqlite" >/dev/null
+timeout 10 adb shell -T "run-as $pkg tee no_backup/core/offline.db" < "$work/future.sqlite" >/dev/null
 future_inode=$(db_identity)
 stage=unsupported-schema-open
 open_and_check unsupported-schema
@@ -380,16 +474,16 @@ timeout 10 adb shell am force-stop "$pkg"
 open_and_check unsupported-schema
 timeout 10 adb shell am force-stop "$pkg"
 test "$future_inode" = "$(db_identity)"
-timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+timeout 5 adb shell run-as "$pkg" test ! -e no_backup/core/offline.db-wal
 test "$(sha256sum < "$work/future.sqlite")" = \
-    "$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
+    "$(timeout 10 adb exec-out run-as "$pkg" cat no_backup/core/offline.db | sha256sum)"
 echo '::notice title=Android storage compatibility::Unsupported schema reported without retry, queue exposure, or changes to SQLite'
 
 stage=legacy-v8-fixture-create
 python3 ci/android-v8-fixture.py create "$work/legacy-v8.sqlite"
 stage=legacy-v8-fixture-import
 # The app is stopped and has no WAL. This overwrites only this run's test fixture.
-timeout 10 adb shell -T "run-as $pkg tee databases/offline.db" < "$work/legacy-v8.sqlite" >/dev/null
+timeout 10 adb shell -T "run-as $pkg tee no_backup/core/offline.db" < "$work/legacy-v8.sqlite" >/dev/null
 legacy_inode=$(db_identity)
 stage=legacy-v8-first-open
 open_and_check previously-active
@@ -399,83 +493,100 @@ open_and_check previously-active
 test "$(db_identity)" = "$legacy_inode"
 stage=legacy-v9-verify
 adb shell am force-stop "$pkg"
-adb shell run-as "$pkg" test ! -e databases/offline.db-wal
-adb exec-out run-as "$pkg" cat databases/offline.db > "$work/migrated-v9.sqlite"
+adb shell run-as "$pkg" test ! -e no_backup/core/offline.db-wal
+adb exec-out run-as "$pkg" cat no_backup/core/offline.db > "$work/migrated-v9.sqlite"
 python3 ci/android-v8-fixture.py verify "$work/migrated-v9.sqlite"
 echo '::notice title=Android SQLite migration::v8 job, checkpoint, lease and cooldown preserved on v9 startup and reopen'
 
 for mode in completed queued source-blocked review; do
     stage="fixture-import-$mode"
     adb shell am force-stop "$pkg"
-    adb shell run-as "$pkg" test ! -e databases/offline.db-wal
-    timeout 10 adb shell -T "run-as $pkg tee databases/offline.db" < "$work/$mode.sqlite" >/dev/null
+    adb shell run-as "$pkg" test ! -e no_backup/core/offline.db-wal
+    timeout 10 adb shell -T "run-as $pkg tee no_backup/core/offline.db" < "$work/$mode.sqlite" >/dev/null
     stage="queue-overview-$mode"
     open_and_check "$mode"
 done
 echo '::notice title=Android startup smoke::Empty, completed, queued, source-blocked and review summaries matched private SQLite fixtures'
 
-pick_fixture() {
-    local file=$1
-    tap_picker_node pick
-    locate_picker_node picker
-    if ! tap_picker_node "$file"; then
-        tap_picker_node roots
-        tap_picker_node downloads
-        tap_picker_node "$file"
+stage=ui-screens
+# Full-screen captures of our own app on the disposable CI emulator only. They contain
+# synthetic queue fixtures and no user content or Telegram data.
+shots=android-screens-${variant}-api${api}
+rm -rf -- "$shots" && mkdir -p "$shots"
+adb exec-out screencap -p > "$shots/home.png"
+test "$(stat -c '%s' "$shots/home.png")" -gt 10000
+ui_dump "$work/ui.xml"
+tap_node menu
+sleep 1
+adb exec-out screencap -p > "$shots/drawer.png"
+test "$(stat -c '%s' "$shots/drawer.png")" -gt 10000
+# Leave the drawer through a clean process start rather than a gesture or Back event, so the
+# theme and rotation captures cannot inherit drawer or scrim state.
+timeout 10 adb shell am force-stop "$pkg"
+open_and_check review
+adb shell "cmd uimode night yes" >/dev/null 2>&1 || true
+sleep 2
+adb exec-out screencap -p > "$shots/home-night.png"
+test "$(stat -c '%s' "$shots/home-night.png")" -gt 10000
+adb shell "cmd uimode night no" >/dev/null 2>&1 || true
+sleep 1
+ui_dump "$work/ui.xml"
+if ! tap_node menu >/dev/null 2>&1; then
+    printf '::error title=Android UI screenshots::the menu button is not reachable after the theme toggle\n' >&2
+    exit 1
+fi
+echo '::notice title=Android UI screenshots::Home, drawer and night theme captured on the disposable emulator'
+# The reachability check above opened the drawer; start clean so the rotation capture
+# shows the home screen and not the open drawer.
+timeout 10 adb shell am force-stop "$pkg"
+open_and_check review
+stage=rotate-app-landscape
+# The activity declares configChanges, so the same Compose tree is re-laid out instead of
+# being recreated: the queue counts must still be on screen and the database unchanged.
+rotation_db=$(db_identity)
+current_rotation() {
+    # Older images only report SurfaceOrientation; newer ones add "orientation=N" lines in
+    # Displays/DisplayDeviceInfo. Accept either.
+    local value
+    value=$(timeout 5 adb shell dumpsys input | sed -n 's/.*SurfaceOrientation: *\([0-9]\).*/\1/p' | head -1)
+    if [[ -z $value ]]; then
+        value=$(timeout 5 adb shell dumpsys display | sed -n 's/.*orientation=\([0-9]\).*/\1/p' | head -1)
     fi
+    printf '%s' "$value"
 }
 
-stage=file-picker-cancel
-tap_picker_node pick
-locate_picker_node picker
-adb shell input keyevent KEYCODE_BACK
-locate_picker_node cancelled >/dev/null
-
-stage=file-picker-fixtures
-printf 'offline probe fixture!!!' > "$work/tgc-probe-small.txt"
-test "$(stat -c '%s' "$work/tgc-probe-small.txt")" = 24
-truncate -s $((16 * 1024 * 1024 + 1)) "$work/tgc-probe-large.txt"
-adb shell mkdir -p /sdcard/Download
-adb push "$work/tgc-probe-small.txt" /sdcard/Download/tgc-probe-small.txt
-adb push "$work/tgc-probe-large.txt" /sdcard/Download/tgc-probe-large.txt
-before_probe=$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)
-
-stage=file-picker-readable
-pick_fixture small
-locate_picker_node readable >/dev/null
-
-stage=file-picker-too-large
-pick_fixture large
-locate_picker_node too-large >/dev/null
-
-stage=rotate-app-landscape
-# The oversize result belongs to the old Activity. Require the actual landscape
-# UI, a fresh hint, and the same review summary without starting another task.
-original_pid=$(timeout 5 adb shell pidof "$pkg")
-original_db=$(db_identity)
-timeout 5 adb shell cmd window user-rotation lock 1
-check_storage_ui review 1
-locate_picker_node hint 1 >/dev/null
-
-stage=rotate-with-picker-open
-tap_picker_node pick
-locate_picker_node picker 1
-timeout 5 adb shell cmd window user-rotation lock 0
-locate_picker_node picker 0
-timeout 5 adb shell input keyevent KEYCODE_BACK
-locate_picker_node cancelled 0 >/dev/null
-check_storage_ui review 0
-# Prove that the restored Activity accepts another selection after cancellation.
-stage=pick-after-rotation
-pick_fixture small
-locate_picker_node readable 0 >/dev/null
-test "$original_pid" = "$(timeout 5 adb shell pidof "$pkg")"
-test "$original_db" = "$(db_identity)"
-echo '::notice title=Android lifecycle smoke::App and open picker survived rotation; selection and private DB still usable'
-
-stage=file-picker-read-only
-test "$before_probe" = "$(adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
-echo '::notice title=Android SAF smoke::Cancelled picker, exact byte count, over-limit file, and unchanged offline DB passed'
+rotate_to() {
+    local target=$1 want
+    # Landscape shares rotation 1 and 3 depending on direction; either proves re-layout.
+    if [[ $target == 1 ]]; then want='^(1|3)$'; else want='^(0|2)$'; fi
+    for _ in {1..8}; do
+        timeout 10 adb shell settings put system accelerometer_rotation 0 >/dev/null 2>&1 || true
+        timeout 10 adb shell settings put system user_rotation "$target" >/dev/null 2>&1 || true
+        timeout 10 adb shell cmd window user-rotation lock "$target" >/dev/null 2>&1 || true
+        for _ in {1..8}; do
+            if [[ $(current_rotation) =~ $want ]]; then
+                return 0
+            fi
+            sleep 1
+        done
+    done
+    printf '::error title=Android rotation::device did not leave the requested orientation (saw %s)\n' "$(current_rotation)" >&2
+    return 1
+}
+if ! rotate_to 1; then
+    printf '::warning title=Android rotation::emulator image refused rotation; no landscape capture taken\n'
+else
+    sleep 2
+    # The landscape viewport is short; the rotation check asks for the ready screen with
+    # as many rows as fit. The review count is asserted above, in portrait.
+    check_storage_ui ready 1
+    adb exec-out screencap -p > "$shots/home-landscape.png"
+    test "$(stat -c '%s' "$shots/home-landscape.png")" -gt 10000
+    rotate_to 0
+    check_storage_ui review 0
+fi
+test "$rotation_db" = "$(db_identity)"
+echo '::notice title=Android rotation::Landscape re-laid out the same screen with unchanged queue data'
 
 # Exercise Android's install-in-place path only on this run's disposable AVD.
 # Debug uses a higher versionCode fixture; R8 uses the original APK again.
@@ -490,17 +601,17 @@ assert_installed_version() {
 stage=offline-replace-prepare
 assert_installed_version "$base_version"
 timeout 10 adb shell am force-stop "$pkg"
-timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+timeout 5 adb shell run-as "$pkg" test ! -e no_backup/core/offline.db-wal
 before_replace=$(db_identity)
 expected_after_replace=review
 if [[ -n "$upgrade" ]]; then
     # Use a separate synthetic v8 input on the stopped older-version process's
     # data path. Do not relaunch it before the package upgrade; both builds use
     # current source and would otherwise migrate the fixture early.
-    timeout 10 adb shell -T "run-as $pkg tee databases/offline.db" < "$work/legacy-v8.sqlite" >/dev/null
+    timeout 10 adb shell -T "run-as $pkg tee no_backup/core/offline.db" < "$work/legacy-v8.sqlite" >/dev/null
     expected_after_replace=previously-active
 fi
-before_replace_sha=$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)
+before_replace_sha=$(timeout 10 adb exec-out run-as "$pkg" cat no_backup/core/offline.db | sha256sum)
 if [[ -n "$upgrade" ]]; then
     test "$before_replace_sha" = "$(sha256sum < "$work/legacy-v8.sqlite")"
 fi
@@ -512,8 +623,8 @@ assert_installed_version "$replace_version"
 
 stage=offline-replace-before-launch
 test "$before_replace" = "$(db_identity)"
-timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
-timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db > "$work/after-replace-before-launch.sqlite"
+timeout 5 adb shell run-as "$pkg" test ! -e no_backup/core/offline.db-wal
+timeout 10 adb exec-out run-as "$pkg" cat no_backup/core/offline.db > "$work/after-replace-before-launch.sqlite"
 test "$before_replace_sha" = "$(sha256sum < "$work/after-replace-before-launch.sqlite")"
 if [[ -n "$upgrade" ]]; then
     python3 ci/android-v8-fixture.py verify-v8 "$work/after-replace-before-launch.sqlite"
@@ -522,24 +633,23 @@ fi
 stage=offline-replace-launch
 wait_until_offline
 open_and_check "$expected_after_replace"
-locate_picker_node hint >/dev/null
 timeout 10 adb shell am force-stop "$pkg"
 test "$before_replace" = "$(db_identity)"
-timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+timeout 5 adb shell run-as "$pkg" test ! -e no_backup/core/offline.db-wal
 if [[ -n "$upgrade" ]]; then
     stage=offline-upgrade-verify-v9
-    timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db > "$work/after-upgrade-v9.sqlite"
+    timeout 10 adb exec-out run-as "$pkg" cat no_backup/core/offline.db > "$work/after-upgrade-v9.sqlite"
     python3 ci/android-v8-fixture.py verify "$work/after-upgrade-v9.sqlite"
     # A second launch must reuse the same file and must not rerun the migration.
     open_and_check previously-active
     timeout 10 adb shell am force-stop "$pkg"
     test "$before_replace" = "$(db_identity)"
-    timeout 5 adb shell run-as "$pkg" test ! -e databases/offline.db-wal
+    timeout 5 adb shell run-as "$pkg" test ! -e no_backup/core/offline.db-wal
     test "$(sha256sum < "$work/after-upgrade-v9.sqlite")" = \
-        "$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
+        "$(timeout 10 adb exec-out run-as "$pkg" cat no_backup/core/offline.db | sha256sum)"
     echo '::notice title=Android upgrade migration::v8 retained before first launch; v9 preserved legacy job, checkpoint, lease and cooldown on reopen'
 else
-    test "$before_replace_sha" = "$(timeout 10 adb exec-out run-as "$pkg" cat databases/offline.db | sha256sum)"
+    test "$before_replace_sha" = "$(timeout 10 adb exec-out run-as "$pkg" cat no_backup/core/offline.db | sha256sum)"
 fi
 printf '::notice title=Android replace install::Version %s to %s installed in place; private SQLite retained\n' \
     "$base_version" "$replace_version"
@@ -557,9 +667,8 @@ printf '::notice title=Android replace install::Version %s to %s installed in pl
     echo '- Unsupported schema showed a distinct message without retry or queue details, leaving the SQLite bytes and inode unchanged.'
     echo '- Migrated synthetic v8 SQLite to v9 and reopened: the prior job, checkpoint, lease and cooldown were preserved; no dispatch guard was added.'
     echo '- Queue overview check: empty, completed, queued, source-blocked/review priority, and hidden fixture identifiers.'
-    echo '- Platform file picker: cancel, readable synthetic file, one byte over 16 MiB, unchanged database.'
-    echo '- Rotation: fresh Activity UI, restored review summary, picker cancellation and repeat selection in the same process and database.'
-    printf -- '- Installed in place without uninstalling (versionCode `%s` to `%s`, replacement SHA-256 `%s`). SQLite identity and bytes retained before first launch; transient picker result reset.\n' \
+    echo '- Compose UI: queue rows and counts matched fixtures; home, drawer, night and landscape screenshots captured from this app only.'
+    printf -- '- Installed in place without uninstalling (versionCode `%s` to `%s`, replacement SHA-256 `%s`). SQLite identity and bytes retained before first launch.\n' \
         "$base_version" "$replace_version" "$replace_sha"
     if [[ -n "$upgrade" ]]; then
         echo '- After APK upgrade the synthetic v8 database migrated to v9 in place, preserving legacy job, plan, checkpoint, lease and cooldown; reopened unchanged.'

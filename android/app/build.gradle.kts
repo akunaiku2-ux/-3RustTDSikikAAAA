@@ -1,5 +1,6 @@
 plugins {
-    id("com.android.application") version "9.5.3"
+    // Versions are pinned once in android/build.gradle.kts (AGP 9.5.3 + KGP/Compose 2.4.21).
+    id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -22,8 +23,19 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = if (upgradeSmoke) 2 else 1
-        versionName = "0.1.0-offline"
+        versionName = "0.2.0-offline"
         ndk.abiFilters.add(buildAbi)
+        // Compose passes the 64K method limit; minSdk 26 uses native multidex.
+        multiDexEnabled = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
     }
 
     // An emulator-only ABI build must not produce a release variant.
@@ -49,10 +61,6 @@ android {
         kotlin.srcDir(layout.buildDirectory.dir("rust-kotlin").get().asFile)
         jniLibs.srcDir(layout.buildDirectory.dir("rust-libs").get().asFile)
     }
-
-    buildFeatures {
-        compose = true
-    }
 }
 
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
@@ -61,10 +69,20 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
 
 dependencies {
     implementation(project(":core-designsystem"))
+    // JNA ships inside the checksum-verified AAR staged by ci/stage-android-bridge.sh.
     implementation(files(layout.buildDirectory.file("rust-deps/jna.aar").get().asFile))
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.activity:activity-compose:1.13.0")
+    // UniFFI's generated Kotlin suspends on kotlinx-coroutines, and the ViewModel needs
+    // Dispatchers.Main, which the -android artifact installs.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+
+    // Compose BOM 2026.09.00 resolves Compose UI 1.12.x, which requires compileSdk 37
+    // (Compose 1.13 requires 37.1). Versions are pinned, not dynamic.
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
+
+    testImplementation("junit:junit:4.13.2")
 }

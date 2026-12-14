@@ -14,22 +14,14 @@ if [[ $MODE == compiler || ( $MODE == retry-compiler && $1 == --refresh-dependen
     printf "* What went wrong:\nExecution failed for task ':app:compileDebugKotlin'.\ne: Unresolved reference\n"
     exit 7
 fi
-if [[ $MODE == embeddable ]]; then
-    if [[ $1 == --refresh-dependencies ]]; then
-        exit 0
-    fi
-    printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.0.\n"
-    exit 1
+if [[ ( $MODE == silent-rate-limit || $MODE == compose-plugin ) && $(wc -l < "$CALLS") == 2 ]]; then
+    exit 0
 fi
-if [[ $MODE == plugin-missing ]]; then
-    if [[ $1 == --refresh-dependencies ]]; then
-        exit 0
-    fi
-    printf "* What went wrong:\nPlugin [id: 'org.jetbrains.kotlin.plugin.compose', version: '2.4.21', apply: false] was not found in any of the following sources:\n- Plugin Repositories (could not resolve plugin artifact)\n"
-    exit 1
+if [[ $MODE == server-503 && $(wc -l < "$CALLS") == 2 ]]; then
+    exit 0
 fi
 if [[ $MODE == unrelated ]]; then
-    printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve example:unrelated:2.4.0.\n"
+    printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not find example:unrelated:2.4.0.\n"
     exit 1
 fi
 if [[ $MODE == retry-success && $1 == --refresh-dependencies ]]; then
@@ -38,9 +30,19 @@ fi
 if [[ $MODE == rate-limit-success && $(wc -l < "$CALLS") == 2 ]]; then
     exit 0
 fi
-printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.4.0.\n"
+if [[ $MODE == compose-plugin ]]; then
+    # The real Compose-plugin 429: the artifact is named, and no status line survives.
+    printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin:2.4.21.\n   Required by:\n> Could not resolve org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21.\n"
+elif [[ $MODE == silent-rate-limit ]]; then
+    printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve org.jetbrains.kotlin:[redacted]:2.4.21.\n"
+else
+    printf "* What went wrong:\nCould not resolve all artifacts for configuration 'classpath'.\n> Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.4.0.\n"
+fi
 if [[ $MODE == rate-limit-* ]]; then
     printf '   > Received status code 429 from server: Too Many Requests\n'
+fi
+if [[ $MODE == server-503 ]]; then
+    printf "   > Could not download animation-core.aar (androidx.compose.animation:animation-core-android:1.12.1)\n      > Received status code 503 from server: Service Unavailable\n"
 fi
 exit 1
 SH
@@ -50,13 +52,16 @@ verify() {
     local mode=$1 expected_status=$2 expected_calls=$3 status=0
     : > "$CALLS"
     MODE="$mode" bash ci/run-android-gradle.sh "$work/gradle" "$work/$mode.log" \
-        --project-dir android :app:assembleDebug :app:lintDebug :app:testDebugUnitTest \
+        --project-dir android :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :core-designsystem:testDebugUnitTest \
         > "$work/$mode.out" || status=$?
     test "$status" = "$expected_status"
     test "$(wc -l < "$CALLS")" = "$expected_calls"
-    if [[ "$expected_calls" == 2 ]]; then
+    if [[ "$mode" == silent-rate-limit ]]; then
+        # No artifact is reported missing, so metadata is left alone and only time is added.
+        test "$(tail -n 1 "$CALLS")" = "$(head -n 1 "$CALLS")"
+    elif [[ "$expected_calls" == 2 ]]; then
         test "$(tail -n 1 "$CALLS")" = "--refresh-dependencies $(head -n 1 "$CALLS")"
-        grep -q '::warning title=Gradle dependency resolution::' "$work/$mode.out"
+        grep -q '::warning title=Gradle repository status::' "$work/$mode.out"
     else
         ! grep -q -- '--refresh-dependencies' "$CALLS"
     fi
@@ -67,36 +72,32 @@ verify unrelated 1 1
 verify retry-success 0 2
 verify retry-still-missing 1 2
 verify retry-compiler 7 2
-verify embeddable 0 2
-verify plugin-missing 0 2
+verify compose-plugin 0 2
+verify silent-rate-limit 0 2
 cat > "$work/sleep" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$SLEEPS"
 SH
 chmod +x "$work/sleep"
 export SLEEPS="$work/sleeps"
-for mode in rate-limit-success rate-limit-failure; do
+for mode in rate-limit-success rate-limit-failure server-503; do
     status=0
     : > "$CALLS"
     : > "$SLEEPS"
     PATH="$work:$PATH" MODE="$mode" bash ci/run-android-gradle.sh "$work/gradle" "$work/$mode.log" \
         --project-dir android :app:assembleDebug > "$work/$mode.out" || status=$?
-    if [[ "$mode" == rate-limit-success ]]; then
+    if [[ "$mode" == rate-limit-success || "$mode" == server-503 ]]; then
         test "$status" = 0
-        test "$(cat "$SLEEPS")" = 20
-        test "$(wc -l < "$CALLS")" = 2
-        ! grep -q -- '--refresh-dependencies' "$CALLS"
-        test "$(head -n 1 "$CALLS")" = "$(tail -n 1 "$CALLS")"
     else
-        test "$status" = 1
+        # A retried 429 that persists is reported as "re-run me", never as a test failure.
+        test "$status" = 75
         grep -Fq '::error title=Gradle repository status::HTTP 429' "$work/$mode.out"
-        # Repeated rate limits earn one longer backoff, then a final attempt
-        # that refreshes metadata to drop any poisoned POM from the cache.
-        test "$(cat "$SLEEPS")" = $'20\n60'
-        test "$(wc -l < "$CALLS")" = 4
-        ! grep -q -- '--refresh-dependencies' <(head -n 3 "$CALLS")
-        grep -q -- '--refresh-dependencies' <(tail -n 1 "$CALLS")
+        grep -Fq '::warning title=Gradle repository::still rate-limited after the single retry; this run did not build' "$work/$mode.out"
     fi
+    test "$(cat "$SLEEPS")" = 30
+    test "$(wc -l < "$CALLS")" = 2
+    test "$(head -n 1 "$CALLS")" = "$(tail -n 1 "$CALLS")"
+    ! grep -q -- '--refresh-dependencies' "$CALLS"
 done
 # A 429 on a non-classpath dependency retries once after a bounded pause.
 cat > "$work/gradle-repo" <<'SH'

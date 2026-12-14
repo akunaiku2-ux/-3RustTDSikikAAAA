@@ -12,7 +12,7 @@ pub use index::{FolderEntry, SearchHit};
 pub use recovery::RecoveryStep;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 pub use snapshot::{SnapshotAudit, SnapshotPolicy, SnapshotReferencePage};
-pub use status::QueueOverview;
+pub use status::{QueueCounts, QueueOverview};
 use std::path::Path;
 use std::sync::Arc;
 pub use tree::TreePrune;

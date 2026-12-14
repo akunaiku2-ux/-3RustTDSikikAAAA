@@ -1,15 +1,48 @@
 # Tingkat verifikasi saat ini
 
-## Bukti terbaru
+## Slice F5 (UI Compose) — status pada 2026-12-14
+
+[HASIL-CI] Terbaru: semua workflow **success** pada `9e53b32` setelah merge `main`
+(PR #27) dan perbaikan `this.selected` di `.semantics`: [CI 49301711982](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301711982)
+(APK 14 707 734 byte, 10 dex, 3 pustaka native), [ARM64 host 49301711977](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301711977),
+[F4 smoke 49301712030](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301712030)
+(debug API 26/35 + `minifiedSmoke`). Kode sebelumnya `3e7a7ac` juga lulus emulator untuk UI Compose: [F4 Android
+startup smoke 49275757666](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49275757666),
+dua job `x86-64-smoke` (debug dan minified/R8). Artefak: `tg-cloud-ui-screens-debug`,
+`tg-cloud-ui-screens-minifiedSmoke`, `f4-android-startup-report-api26-debug`,
+`f4-android-startup-report-api35-debug`, `f4-android-startup-report-api35-minifiedSmoke`.
+CI `49278239779` dan ARM64 `49278244254` juga **success** pada kode yang sama; detail di `STATUS.md`.
+
+Tingkat:
+- **[CI-HOST]** tes Rust termasuk `Queue::counts` (dua agregat terindeks + decode `plan_bytes`).
+- **[CI-HOST] [JVM-UNIT]** 18 tes unit JVM Kotlin (JUnit 4) dalam dua modul:
+  `android/app/src/test/kotlin` — 14 tes (`:app:testDebugUnitTest`) untuk `storageStateFor()`,
+  `noCounts()`, `subtitleFor()`, `formatBytes()`, pemetaan chip/drawer ke `HomeSection`,
+  baris antrean, dan item drawer nonaktif; `android/core-designsystem/src/test/kotlin` —
+  4 tes (`:core-designsystem:testDebugUnitTest`) untuk token Day/Night, `TgAccent`, dan
+  `avatarColor()`. Keduanya lulus pada `9e53b32` ([CI 49301711982](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49301711982));
+  ini JVM host, bukan runtime Android.
+- **[CI-LINTAS-TARGET]** cross-build aarch64 + APK arm64-v8a (job `android-debug` pada CI).
+- **[EMULATOR]** API 26 dan 35 x86_64: instalasi, cold start, reopen setelah force-stop,
+  ringkasan antrean (kosong/terkirim/menunggu/sumber terblokir/perlu tinjauan) dari fixture
+  SQLite privat di `no_backup/core`, jalur DB terblokir → tidak tersedia + `Coba lagi`,
+  skema tak dikenal tanpa retry, migrasi v8→v9, retry eksplisit, rotasi lanskap, tema
+  terang/gelap, dan pemasangan ulang di tempat. Empat tangkapan layar per varian berasal
+  dari `screencap` emulator (bukan Playwright/Paparazzi).
+- **[BELUM DIVERIFIKASI]** isi tangkapan layar belum ditinjau secara visual (artefak tidak
+  dapat diunduh dari sandbox); parity visual Telegram belum dinilai.
+- **[PERANGKAT NYATA]** belum ada. Runtime ARM64 fisik, RAM, baterai, cold start perangkat:
+  **[BELUM DIVERIFIKASI DI PERANGKAT]**.
+- Login/upload/download Telegram, streaming, torrent, enkripsi, dan Sinkron Folder belum
+  diimplementasikan — jangan membaca bagian historis di bawah sebagai klaim fitur tersebut.
+
+### Riwayat bukti (sebelum F5)
 
 [HASIL-CI] Kode perubahan diuji di `700ae4ca94ce0c3c03dd602df688a6acd554420e`; full CI terakhir lulus pada `74b6eec8d7a4cfaa09187ed8c5580db7e29e1fce`. Tindak lanjut dokumentasi di branch (`94859e7fc97c0bdce30edc90cccd0322ad024e99`) tidak mengubah kode aplikasi.
 - [CI PR 49224238821](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49224238821) **success**: Rust format/Clippy/tes/build; build Android arm64-v8a; lint dan tes Android; pemeriksaan ABI, alignment, ukuran serta signing debug. Artefak `tg-cloud-arm64-v8a-debug` dan `ci-report`. APK debug bukan rilis dan tidak boleh dipakai untuk pembaruan instalasi bertanda tangan lain.
 - [F4 smoke 49224238824](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49224238824) **success**: startup/reopen API 26 x86_64; API 35 x86_64 mencakup fixture ringkasan antrean, SAF read-only, rotasi, SQLite, pemasangan ulang/pembaruan sintetis; varian minified/R8 juga lulus. Laporan: `f4-android-startup-report-api26-debug`, `f4-android-startup-report-api35-debug`, `f4-android-startup-report-api35-minifiedSmoke`.
 - [Linux ARM64 host 49224238805](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49224238805) **success** pada `aarch64-unknown-linux-gnu`. Ini bukan eksekusi Android ARM64.
 - [BELUM DIVERIFIKASI DI PERANGKAT] instalasi/run pada ponsel ARM64 fisik, login, upload/download Telegram, pemulihan job transfer nyata, RAM, baterai, cold start perangkat, streaming, dan ketahanan jangka panjang.
-
-### Riwayat bukti
-
 - **[CI-HOST] [CI-LINTAS-TARGET]** F0: [run 49072519081](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49072519081), `7c52b90f51c67cec5785cdeae04dac4fd3b7118f`, success, `ci-report` dan `tg-cloud-arm64-v8a-debug`. Rust host/lintas-target, lint Android dan verifikasi APK lulus. Tidak ada tes perilaku produk dalam skeleton.
 - **[EMULATOR] [PERANGKAT NYATA]** Belum ada hasil. F0 tidak mengimplementasikan login, transfer, atau streaming; jangan gunakan APK F0 dengan kredensial atau data asli. F1 adalah pembacaan kode/metadata, bukan tes aplikasi rujukan.
 

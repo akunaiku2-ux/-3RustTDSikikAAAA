@@ -211,12 +211,12 @@ fn cancelling_writer_stops_before_opening_next_part() -> Result<(), Box<dyn std:
 }
 
 #[test]
-fn interrupted_reads_retry_and_remain_cancellable() -> Result<(), Box<dyn std::error::Error>> {
+fn copy_retries_interrupted_reads_and_still_observes_cancellation()
+-> Result<(), Box<dyn std::error::Error>> {
     use std::cell::Cell;
     use std::io::{self, Cursor, Read, Seek, SeekFrom};
     use tg_core::DownloadError;
 
-    // Interrupts the first read of each 4-byte window so every retry path is exercised.
     struct InterruptOnce<'a> {
         input: Cursor<&'static [u8]>,
         seen: &'a Cell<u8>,
@@ -234,28 +234,6 @@ fn interrupted_reads_retry_and_remain_cancellable() -> Result<(), Box<dyn std::e
     impl Seek for InterruptOnce<'_> {
         fn seek(&mut self, from: SeekFrom) -> io::Result<u64> {
             self.input.seek(from)
-        }
-    }
-
-    // Interrupts a fixed number of reads, then behaves normally and counts calls.
-    struct InterruptedReader<'a> {
-        inner: Cursor<&'a [u8]>,
-        remaining: usize,
-        calls: &'a Cell<usize>,
-    }
-    impl Read for InterruptedReader<'_> {
-        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-            self.calls.set(self.calls.get() + 1);
-            if self.remaining > 0 {
-                self.remaining -= 1;
-                return Err(io::ErrorKind::Interrupted.into());
-            }
-            self.inner.read(buffer)
-        }
-    }
-    impl Seek for InterruptedReader<'_> {
-        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
-            self.inner.seek(pos)
         }
     }
 
@@ -280,7 +258,37 @@ fn interrupted_reads_retry_and_remain_cancellable() -> Result<(), Box<dyn std::e
         range.copy_verified(open, &mut output, || seen.get() == 0),
         Err(DownloadError::Cancelled)
     ));
+    Ok(())
+}
 
+#[test]
+fn interrupted_reads_retry_and_remain_cancellable() -> Result<(), Box<dyn std::error::Error>> {
+    use std::cell::Cell;
+    use std::io::{self, Cursor, Read, Seek, SeekFrom};
+    use tg_core::DownloadError;
+
+    struct InterruptedReader<'a> {
+        inner: Cursor<&'a [u8]>,
+        remaining: usize,
+        calls: &'a Cell<usize>,
+    }
+    impl Read for InterruptedReader<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.calls.set(self.calls.get() + 1);
+            if self.remaining > 0 {
+                self.remaining -= 1;
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            self.inner.read(buffer)
+        }
+    }
+    impl Seek for InterruptedReader<'_> {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.inner.seek(pos)
+        }
+    }
+
+    let manifest = payload_manifest(&[b"abcd"])?;
     let selection = manifest.select_bytes(Some("bytes=1-2"))?;
     let calls = Cell::new(0);
     let mut output = Vec::new();
@@ -298,7 +306,6 @@ fn interrupted_reads_retry_and_remain_cancellable() -> Result<(), Box<dyn std::e
     assert_eq!(output, b"bc");
     assert!(calls.get() >= 4);
 
-    // A cancellation observed between interrupts still stops the copy.
     calls.set(0);
     output.clear();
     assert!(matches!(
@@ -306,14 +313,16 @@ fn interrupted_reads_retry_and_remain_cancellable() -> Result<(), Box<dyn std::e
             |_| {
                 Some(InterruptedReader {
                     inner: Cursor::new(b"abcd"),
-                    remaining: 2,
+                    remaining: usize::MAX,
                     calls: &calls,
                 })
             },
             &mut output,
-            || calls.get() < 2,
+            || calls.get() < 3,
         ),
         Err(DownloadError::Cancelled)
     ));
+    assert_eq!(calls.get(), 3);
+    assert!(output.is_empty());
     Ok(())
 }

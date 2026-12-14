@@ -11,7 +11,6 @@ on:
       - 'ci/gradle-diagnostic.py'
       - 'ci/run-android-gradle.sh'
       - 'ci/android-startup-smoke.sh'
-      - 'ci/android-picker-node.py'
       - 'ci/android-storage-ui.py'
       - 'ci/android-v8-fixture.py'
       - 'Cargo.toml'
@@ -28,7 +27,6 @@ on:
       - 'ci/gradle-diagnostic.py'
       - 'ci/run-android-gradle.sh'
       - 'ci/android-startup-smoke.sh'
-      - 'ci/android-picker-node.py'
       - 'ci/android-storage-ui.py'
       - 'ci/android-v8-fixture.py'
       - 'Cargo.toml'
@@ -113,7 +111,7 @@ jobs:
         id: api26
         if: matrix.variant == 'debug'
         run: bash ci/android-startup-smoke.sh "$SMOKE_APK" "$SMOKE_VARIANT" 26 android-startup-report-api26.md
-      - name: API 35 offline startup, picker, rotation, and in-place install
+      - name: API 35 offline startup, Compose UI checks, screenshots, and in-place install
         id: api35
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -134,5 +132,12 @@ jobs:
         with:
           name: f4-android-startup-report-api35-${{ matrix.variant }}
           path: android-startup-report-api35.md
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.api35.outcome == 'success' }}
+        with:
+          name: tg-cloud-ui-screens-${{ matrix.variant }}
+          path: android-screens-${{ matrix.variant }}-api35/*.png
           if-no-files-found: error
           retention-days: 14
