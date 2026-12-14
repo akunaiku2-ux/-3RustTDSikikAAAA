@@ -2,8 +2,19 @@ name: CI
 on:
   push:
     branches: [main]
-    # Keep in sync with the PR git diff below. Unrelated main pushes must not
-    # cancel a run that is still verifying the Android APK.
+    paths:
+      # The workflow declares itself because a GitHub API workflow dispatch resolves
+      # the definition from the default branch, not from the dispatched branch.
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
+    inputs:
+      format_commit:
+        description: 'Apply rustfmt and commit it to the session branch (sandbox has no Rust toolchain)'
+        type: boolean
+        default: false
+  # Pull requests are gated by the paths below so unrelated changes stay cheap.
+  pull_request:
+    branches: [main]
     paths:
       - 'android/**'
       - 'crates/**'
@@ -20,14 +31,6 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - '.github/workflows/ci.yml'
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
-    inputs:
-      format_commit:
-        description: 'Apply rustfmt and commit it to the session branch (sandbox has no Rust toolchain)'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
