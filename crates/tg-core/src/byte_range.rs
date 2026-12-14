@@ -1,4 +1,6 @@
-use crate::Manifest;
+use crate::manifest::{BUFFER_BYTES, check_cancel, verify_part_into};
+use crate::{DownloadError, Manifest};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 
 const MAX_RANGE_HEADER_BYTES: usize = 64;
@@ -82,6 +84,44 @@ impl ByteSelection<'_> {
                     None
                 }
             })
+    }
+
+    /// Copy the selected bytes from trusted, immutable, seekable local parts.
+    /// Each touched part is verified in full before any of its bytes are written.
+    /// The same reader is rewound for its slice: the adapter must guarantee that
+    /// its backing bytes cannot change between verification and the second read.
+    /// Only touched parts are opened. Memory is bounded to one transfer buffer,
+    /// but even a small selection can require reading and hashing a whole part.
+    /// On error or cancellation the writer may retain a verified prefix, not a
+    /// complete range. The callback cannot interrupt a blocked reader or writer.
+    pub fn copy_verified<R: Read + Seek>(
+        &self,
+        mut open_part: impl FnMut(usize) -> Option<R>,
+        mut writer: impl Write,
+        mut keep_going: impl FnMut() -> bool,
+    ) -> Result<(), DownloadError> {
+        check_cancel(&mut keep_going)?;
+        let mut buffer = vec![0; BUFFER_BYTES];
+        for slice in self.parts() {
+            check_cancel(&mut keep_going)?;
+            let mut source = open_part(slice.ordinal).ok_or(DownloadError::MissingPart)?;
+            source.rewind()?;
+            let part = self.manifest.parts()[slice.ordinal];
+            verify_part_into(&mut source, part, io::sink(), &mut buffer, &mut keep_going)?;
+            check_cancel(&mut keep_going)?;
+            source.seek(SeekFrom::Start(slice.offset))?;
+            let mut selected = source.take(slice.bytes);
+            while selected.limit() != 0 {
+                check_cancel(&mut keep_going)?;
+                let count = selected.read(&mut buffer)?;
+                if count == 0 {
+                    return Err(DownloadError::WrongLength);
+                }
+                check_cancel(&mut keep_going)?;
+                writer.write_all(&buffer[..count])?;
+            }
+        }
+        Ok(())
     }
 }
 

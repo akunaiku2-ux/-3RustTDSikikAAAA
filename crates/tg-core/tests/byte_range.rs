@@ -106,3 +106,106 @@ fn rejects_unbounded_malformed_and_nonoverlapping_ranges() -> Result<(), Box<dyn
     );
     Ok(())
 }
+
+fn payload_manifest(parts: &[&[u8]]) -> Result<Manifest, tg_core::DownloadError> {
+    use sha2::{Digest, Sha256};
+
+    Manifest::v1(
+        parts
+            .iter()
+            .map(|bytes| Part {
+                bytes: bytes.len() as u64,
+                sha256: Sha256::digest(bytes).into(),
+            })
+            .collect(),
+        parts.iter().map(|bytes| bytes.len() as u64).sum(),
+    )
+}
+
+#[test]
+fn copy_outputs_only_verified_slices_and_does_not_open_other_parts()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Cursor;
+
+    let parts = [&b"abcd"[..], &b"efgh"[..], &b"ijkl"[..]];
+    let manifest = payload_manifest(&parts)?;
+    let range = manifest.select_bytes(Some("bytes=2-5"))?;
+    let mut opened = Vec::new();
+    let mut output = Vec::new();
+    range.copy_verified(
+        |ordinal| {
+            opened.push(ordinal);
+            // The copy must rewind rather than assume a fresh cursor.
+            let mut input = Cursor::new(parts[ordinal]);
+            input.set_position(2);
+            Some(input)
+        },
+        &mut output,
+        || true,
+    )?;
+    assert_eq!(opened, [0, 1]);
+    assert_eq!(output, b"cdef");
+    Ok(())
+}
+
+#[test]
+fn copy_does_not_expose_touched_part_until_its_whole_digest_matches()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Cursor;
+    use tg_core::DownloadError;
+
+    let manifest = payload_manifest(&[b"abcd", b"efgh"])?;
+    let range = manifest.select_bytes(Some("bytes=2-5"))?;
+    let mut output = Vec::new();
+    // The selected slice "ef" is itself unchanged, but the final byte outside
+    // that slice is corrupt. Only the first part's verified slice may be emitted.
+    let corrupt = [b"abcd", b"efgX"];
+    assert!(matches!(
+        range.copy_verified(|i| Some(Cursor::new(corrupt[i])), &mut output, || true),
+        Err(DownloadError::WrongHash)
+    ));
+    assert_eq!(output, b"cd");
+    output.clear();
+    assert!(matches!(
+        range.copy_verified(|_| Some(Cursor::new(b"abcde")), &mut output, || true),
+        Err(DownloadError::WrongLength)
+    ));
+    assert!(output.is_empty());
+    Ok(())
+}
+
+#[test]
+fn cancelling_writer_stops_before_opening_next_part() -> Result<(), Box<dyn std::error::Error>> {
+    use std::cell::Cell;
+    use std::io::{self, Cursor, Write};
+    use tg_core::DownloadError;
+
+    struct StopOnWrite<'a>(&'a Cell<bool>);
+    impl Write for StopOnWrite<'_> {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            assert_eq!(data, b"cd");
+            self.0.set(false);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let manifest = payload_manifest(&[b"abcd", b"efgh"])?;
+    let range = manifest.select_bytes(Some("bytes=2-5"))?;
+    let active = Cell::new(true);
+    assert!(matches!(
+        range.copy_verified(
+            |i| {
+                assert_eq!(i, 0);
+                Some(Cursor::new(b"abcd"))
+            },
+            StopOnWrite(&active),
+            || active.get(),
+        ),
+        Err(DownloadError::Cancelled)
+    ));
+    assert!(!active.get());
+    Ok(())
+}
