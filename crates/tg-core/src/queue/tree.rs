@@ -38,8 +38,7 @@ impl Queue {
         let anchored = anchored_folders(&folders);
         let inconsistent_folders = folders.len() - anchored.len();
 
-        let mut children: HashMap<i64, usize> =
-            folders.keys().map(|object| (*object, 0)).collect();
+        let mut children: HashMap<i64, usize> = folders.keys().map(|object| (*object, 0)).collect();
         for row in rows.iter().filter(|row| !row.is_folder) {
             if let Some(count) = row.parent.and_then(|parent| children.get_mut(&parent)) {
                 *count += 1;
@@ -88,7 +87,10 @@ impl Queue {
         if !removed.is_empty() {
             // The `entries` triggers maintain the index per row; a rebuild keeps it
             // consistent for the scope after a batch delete.
-            tx.execute("INSERT INTO entry_search (entry_search) VALUES ('rebuild')", [])?;
+            tx.execute(
+                "INSERT INTO entry_search (entry_search) VALUES ('rebuild')",
+                [],
+            )?;
         }
         tx.commit()?;
         Ok(TreePrune {
