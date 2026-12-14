@@ -38,22 +38,28 @@ class HomeViewModel(private val repository: OfflineRepository) : ViewModel() {
         running = true
         mutable.value = mutable.value.copy(opening = true)
         viewModelScope.launch {
-            mutable.value = when (val result = repository.open()) {
-                is OfflineRepository.Storage.Ready -> HomeState(
-                    opening = false,
-                    storage = StorageKind.Ready,
-                    counts = result.counts,
-                )
-                OfflineRepository.Storage.Unavailable -> HomeState(
-                    opening = false,
-                    storage = StorageKind.Unavailable,
-                )
-                OfflineRepository.Storage.UnsupportedSchema -> HomeState(
-                    opening = false,
-                    storage = StorageKind.UnsupportedSchema,
-                )
-            }
+            mutable.value = storageStateFor(repository.open())
             running = false
         }
     }
+}
+
+/**
+ * Maps a repository result to the screen state. It is a pure function so the mapping is
+ * unit-tested on the JVM without a ViewModel, a dispatcher or the native library.
+ */
+fun storageStateFor(storage: OfflineRepository.Storage): HomeState = when (storage) {
+    is OfflineRepository.Storage.Ready -> HomeState(
+        opening = false,
+        storage = StorageKind.Ready,
+        counts = storage.counts,
+    )
+    OfflineRepository.Storage.Unavailable -> HomeState(
+        opening = false,
+        storage = StorageKind.Unavailable,
+    )
+    OfflineRepository.Storage.UnsupportedSchema -> HomeState(
+        opening = false,
+        storage = StorageKind.UnsupportedSchema,
+    )
 }

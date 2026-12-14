@@ -258,7 +258,7 @@ private fun QueueSummary(counts: OfflineCounts, theme: TgTheme) {
     }
 }
 
-internal fun noCounts(): OfflineCounts = OfflineCounts(
+fun noCounts(): OfflineCounts = OfflineCounts(
     ready = 0u,
     running = 0u,
     done = 0u,
@@ -268,14 +268,14 @@ internal fun noCounts(): OfflineCounts = OfflineCounts(
     statsAvailable = false,
 )
 
-internal fun subtitleFor(state: HomeState): String = when (state.storage) {
+fun subtitleFor(state: HomeState): String = when (state.storage) {
     StorageKind.Opening -> "Membuka penyimpanan…"
     StorageKind.Ready -> "Penyimpanan siap · Telegram nonaktif"
     StorageKind.Unavailable -> "Penyimpanan tidak tersedia"
     StorageKind.UnsupportedSchema -> "Format database tidak didukung"
 }
 
-internal fun formatBytes(bytes: Long): String {
+fun formatBytes(bytes: Long): String {
     if (bytes <= 0) return "0 B"
     val units = listOf("B", "KB", "MB", "GB", "TB")
     var value = bytes.toDouble()
