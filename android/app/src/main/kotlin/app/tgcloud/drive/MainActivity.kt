@@ -12,6 +12,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -111,42 +112,57 @@ class MainActivity : Activity() {
         queueCounts.visibility = View.GONE
         storageNotice.setText(R.string.storage_opening)
         scope.launch {
-            val status = withContext(Dispatchers.IO) { openStorage() }
-            val summary = when (status) {
-                LocalStorageStatus.READY_EMPTY -> R.string.queue_empty
-                LocalStorageStatus.READY_QUEUED -> R.string.queue_queued
-                LocalStorageStatus.READY_PREVIOUSLY_RUNNING -> R.string.queue_previously_running
-                LocalStorageStatus.READY_SOURCE_BLOCKED -> R.string.queue_source_blocked
-                LocalStorageStatus.READY_NEEDS_REVIEW -> R.string.queue_needs_review
-                LocalStorageStatus.READY_COMPLETED -> R.string.queue_completed
-                LocalStorageStatus.UNAVAILABLE, LocalStorageStatus.UNSUPPORTED_SCHEMA -> null
-            }
-            val counts = if (summary == null) null else withContext(Dispatchers.IO) { loadQueueCounts() }
-            openingStorage = false
-            when {
-                status == LocalStorageStatus.UNSUPPORTED_SCHEMA -> {
-                    storageNotice.setText(R.string.storage_unsupported_schema)
+            try {
+                val status = try {
+                    withContext(Dispatchers.IO) { openStorage() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    LocalStorageStatus.UNAVAILABLE
                 }
-                summary == null -> {
-                    storageNotice.setText(R.string.storage_unavailable)
-                    retryStorageButton.visibility = View.VISIBLE
+                val summary = when (status) {
+                    LocalStorageStatus.READY_EMPTY -> R.string.queue_empty
+                    LocalStorageStatus.READY_QUEUED -> R.string.queue_queued
+                    LocalStorageStatus.READY_PREVIOUSLY_RUNNING -> R.string.queue_previously_running
+                    LocalStorageStatus.READY_SOURCE_BLOCKED -> R.string.queue_source_blocked
+                    LocalStorageStatus.READY_NEEDS_REVIEW -> R.string.queue_needs_review
+                    LocalStorageStatus.READY_COMPLETED -> R.string.queue_completed
+                    LocalStorageStatus.UNAVAILABLE, LocalStorageStatus.UNSUPPORTED_SCHEMA -> null
                 }
-                else -> {
-                    storageNotice.setText(R.string.storage_ready)
-                    queueSummary.setText(summary)
-                    queueSummary.visibility = View.VISIBLE
-                    if (counts != null) {
-                        queueCounts.text = getString(
-                            R.string.queue_counts,
-                            counts.queued,
-                            counts.previouslyRunning,
-                            counts.completed,
-                            counts.needsReview,
-                            counts.sourceBlocked,
-                        )
-                        queueCounts.visibility = View.VISIBLE
+                val counts = if (summary == null) null else try {
+                    withContext(Dispatchers.IO) { loadQueueCounts() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                when {
+                    status == LocalStorageStatus.UNSUPPORTED_SCHEMA -> {
+                        storageNotice.setText(R.string.storage_unsupported_schema)
+                    }
+                    summary == null -> {
+                        storageNotice.setText(R.string.storage_unavailable)
+                        retryStorageButton.visibility = View.VISIBLE
+                    }
+                    else -> {
+                        storageNotice.setText(R.string.storage_ready)
+                        queueSummary.setText(summary)
+                        queueSummary.visibility = View.VISIBLE
+                        if (counts != null) {
+                            queueCounts.text = getString(
+                                R.string.queue_counts,
+                                counts.queued,
+                                counts.previouslyRunning,
+                                counts.completed,
+                                counts.needsReview,
+                                counts.sourceBlocked,
+                            )
+                            queueCounts.visibility = View.VISIBLE
+                        }
                     }
                 }
+            } finally {
+                openingStorage = false
             }
         }
     }
