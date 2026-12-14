@@ -2,6 +2,8 @@ package app.tgcloud.drive.design
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -195,7 +198,11 @@ fun TgBadge(count: Int, theme: TgTheme) {
     }
 }
 
-/** Horizontal filter chips row (folder tabs). Selected chip uses the accent fill. */
+/**
+ * Horizontal filter chips row (folder tabs). Selected chip uses the accent fill and
+ * carries the selected state for TalkBack. Seven chips do not fit on a phone width, so
+ * the row scrolls horizontally instead of clipping the last chip.
+ */
 @Composable
 fun TgFilterRow(
     filters: List<String>,
@@ -206,6 +213,7 @@ fun TgFilterRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = theme.dimens.rowPaddingStart, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -217,6 +225,7 @@ fun TgFilterRow(
                     .clip(RoundedCornerShape(percent = 50))
                     .background(if (isSelected) theme.colors.accent else theme.colors.background)
                     .clickable(role = Role.Tab) { onSelect(index) }
+                    .semantics { selected = isSelected }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {

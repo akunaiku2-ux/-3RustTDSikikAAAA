@@ -104,9 +104,52 @@ class HomeStateTest {
 
     @Test
     fun transfersTabIsTheLastFilterChip() {
-        // The top-bar Transfer action selects the chip at TRANSFERS_TAB; the filter labels
-        // are a private list, so this pins the constant the screen and smoke test rely on.
+        // The top bar, the drawer and the chip row all index FILTER_LABELS; the Transfer
+        // chip must be the one both point at.
         assertEquals(6, TRANSFERS_TAB)
+        assertEquals("Transfer", FILTER_LABELS[TRANSFERS_TAB])
+        assertEquals("Semua", FILTER_LABELS[FILTER_ALL])
+        assertEquals(7, FILTER_LABELS.size)
+    }
+
+    @Test
+    fun filterChipsMapToSectionsAndDrawerKeys() {
+        assertEquals(HomeSection.All, sectionForFilter(FILTER_ALL))
+        assertEquals(HomeSection.Transfers, sectionForFilter(TRANSFERS_TAB))
+        assertEquals("spaces", drawerKeyForFilter(FILTER_ALL))
+        assertEquals("transfers", drawerKeyForFilter(TRANSFERS_TAB))
+        for (chip in listOf("Video", "Foto", "Dokumen", "Audio", "Arsip")) {
+            val index = FILTER_LABELS.indexOf(chip)
+            assertEquals(HomeSection.Category, sectionForFilter(index))
+            assertEquals(chip, unsupportedFilterLabel(index))
+            assertEquals("spaces", drawerKeyForFilter(index))
+        }
+        assertNull(unsupportedFilterLabel(FILTER_ALL))
+        assertNull(unsupportedFilterLabel(TRANSFERS_TAB))
+        assertNull(unsupportedFilterLabel(99))
+    }
+
+    @Test
+    fun queueRowsKeepOrderAndLabelsTheSmokeTestExpects() {
+        val rows = queueRows(counts(ready = 1u, running = 2u, done = 3u, needsReview = 4u, sourceBlocked = 5u))
+
+        assertEquals(
+            listOf(
+                "Menunggu" to 1L,
+                "Berjalan (terakhir tercatat)" to 2L,
+                "Selesai" to 3L,
+                "Perlu tinjauan" to 4L,
+                "Sumber perlu diperbaiki" to 5L,
+            ),
+            rows.map { it.label to it.count },
+        )
+    }
+
+    @Test
+    fun transferTabIsUnavailableWhenStatsCannotBeRead() {
+        assertTrue(transferStatsUnavailable(null))
+        assertTrue(transferStatsUnavailable(counts(statsAvailable = false)))
+        assertFalse(transferStatsUnavailable(counts(statsAvailable = true)))
     }
 
     @Test

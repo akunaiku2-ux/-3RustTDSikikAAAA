@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -99,6 +100,7 @@ private fun DrawerRow(item: DrawerItem, selected: Boolean, theme: TgTheme, onCli
             .heightIn(min = theme.dimens.touchTarget)
             .background(if (selected) theme.colors.selectedRow else Color.Transparent)
             .clickable(enabled = item.enabled, role = Role.Tab, onClick = onClick)
+            .semantics { selected = selected }
             .padding(horizontal = theme.dimens.rowPaddingStart, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

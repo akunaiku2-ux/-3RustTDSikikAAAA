@@ -79,7 +79,7 @@ fun HomeScreen(
             )
             TgDivider(theme)
             TgFilterRow(
-                filters = Filters,
+                filters = FILTER_LABELS,
                 selected = filter,
                 theme = theme,
                 onSelect = onFilter,
@@ -101,6 +101,10 @@ fun HomeScreen(
                         glyph = "⛔",
                         theme = theme,
                     )
+                    sectionForFilter(filter) == HomeSection.Transfers ->
+                        TransfersView(state.counts, theme)
+                    sectionForFilter(filter) == HomeSection.Category ->
+                        CategoryEmptyView(unsupportedFilterLabel(filter), theme)
                     else -> StorageList(state.counts ?: noCounts(), theme)
                 }
             }
@@ -124,17 +128,20 @@ fun HomeScreen(
                 accountLabel = "Belum masuk",
                 maskedAccount = "Akun Telegram belum terhubung",
                 items = DrawerItems,
-                selected = null,
+                selected = drawerKeyForFilter(filter),
                 theme = theme,
-                onSelect = { onDrawer(false) },
+                onSelect = { item ->
+                    when (item.key) {
+                        "spaces" -> onFilter(FILTER_ALL)
+                        "transfers" -> onFilter(TRANSFERS_TAB)
+                        else -> Unit
+                    }
+                    onDrawer(false)
+                },
             )
         }
     }
 }
-
-const val TRANSFERS_TAB = 6
-
-private val Filters = listOf("Semua", "Video", "Foto", "Dokumen", "Audio", "Arsip", "Transfer")
 
 val DrawerItems = listOf(
     DrawerItem("spaces", "Ruang Penyimpanan", "▣"),
@@ -154,6 +161,21 @@ private fun LoadingView(theme: TgTheme) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(color = theme.colors.accent)
     }
+}
+
+/**
+ * The category chips have no file index behind them yet. This says so plainly instead of
+ * showing an empty list that could be mistaken for "no files".
+ */
+@Composable
+private fun CategoryEmptyView(category: String?, theme: TgTheme) {
+    TgMessageState(
+        title = "Belum ada ${category?.lowercase() ?: "berkas"} di perangkat ini.",
+        detail = "Impor dan integrasi Telegram belum aktif, jadi daftar berkas per " +
+            "kategori belum dapat diisi.",
+        glyph = "◌",
+        theme = theme,
+    )
 }
 
 @Composable
@@ -201,17 +223,46 @@ private fun StorageList(counts: OfflineCounts, theme: TgTheme) {
         item { TgDivider(theme) }
         item { TgSectionHeader(text = "Antrean transfer", theme = theme) }
         item { QueueSummary(counts, theme) }
-        if (counts.done.toInt() > 0) {
+    }
+}
+
+@Composable
+private fun TransfersView(counts: OfflineCounts?, theme: TgTheme) {
+    LazyColumn(Modifier.fillMaxSize()) {
+        item { TgSectionHeader(text = "Antrean transfer", theme = theme) }
+        if (transferStatsUnavailable(counts)) {
+            item {
+                TgMessageState(
+                    title = "Antrean tidak dapat dibaca.",
+                    detail = "Buka ulang aplikasi untuk mencoba lagi.",
+                    theme = theme,
+                )
+            }
+            return@LazyColumn
+        }
+        val value = counts ?: noCounts()
+        item { QueueSummary(value, theme) }
+        if (value.done.toInt() > 0) {
+            item { TgDivider(theme) }
             item {
                 TgFileRow(
                     name = "Transfer selesai",
-                    sizeLabel = formatBytes(counts.doneBytes.toLong()),
+                    sizeLabel = formatBytes(value.doneBytes.toLong()),
                     kind = FileKind.Document,
                     theme = theme,
                     status = FileQueueStatus.Done,
-                    caption = "${counts.done} pekerjaan tercatat di perangkat ini",
+                    caption = "${value.done} pekerjaan tercatat di perangkat ini",
                 )
             }
+        }
+        item {
+            Text(
+                text = "Unggah dan unduh Telegram belum aktif di versi ini. Angka di atas " +
+                    "berasal dari antrean lokal.",
+                color = theme.colors.textSecondary,
+                fontSize = theme.type.caption,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
         }
     }
 }
@@ -226,15 +277,17 @@ private fun QueueSummary(counts: OfflineCounts, theme: TgTheme) {
         )
         return
     }
-    val rows = listOf(
-        Triple("Menunggu", counts.ready.toInt(), theme.colors.textSecondary),
-        Triple("Berjalan (terakhir tercatat)", counts.running.toInt(), theme.colors.accent),
-        Triple("Selesai", counts.done.toInt(), theme.colors.success),
-        Triple("Perlu tinjauan", counts.needsReview.toInt(), theme.colors.failure),
-        Triple("Sumber perlu diperbaiki", counts.sourceBlocked.toInt(), theme.colors.warning),
+    val colors = listOf(
+        theme.colors.textSecondary,
+        theme.colors.accent,
+        theme.colors.success,
+        theme.colors.failure,
+        theme.colors.warning,
     )
     Column(Modifier.fillMaxWidth()) {
-        rows.forEach { (label, value, color) ->
+        queueRows(counts).zip(colors).forEach { (row, color) ->
+            val label = row.label
+            val value = row.count.toInt()
             Row(
                 Modifier
                     .fillMaxWidth()
