@@ -37,10 +37,23 @@ else
     first_status=$?
 fi
 
+# Two known, bounded failure classes: a missing Kotlin stdlib on the AGP buildscript
+# classpath, and a 429 from a dependency repository during resolution. Neither is a code
+# failure; retry once with a short backoff and let a real failure surface.
+classpath_failure=false
+rate_limited=false
 if [[ "$online" == true && "$first_status" == 1 ]] &&
-    grep -Fq "Could not resolve all artifacts for configuration 'classpath'." "$log" &&
-    grep -Eq 'Could not (find|resolve) org\.jetbrains\.kotlin:kotlin-stdlib:2\.4\.0[.]([[:space:]]|$)' "$log" &&
     ! grep -Eq '(^e:|Execution failed for task)' "$log"; then
+    if grep -Fq "Could not resolve all artifacts for configuration 'classpath'." "$log" &&
+        grep -Eq 'Could not (find|resolve) org\.jetbrains\.kotlin:kotlin-stdlib:2\.4\.0[.]([[:space:]]|$)' "$log"; then
+        classpath_failure=true
+    fi
+    if grep -Fq "Could not resolve all" "$log" &&
+        grep -Eiq 'status( code)?[[:space:]]+429([^0-9]|$)' "$log"; then
+        rate_limited=true
+    fi
+fi
+if [[ "$classpath_failure" == true || "$rate_limited" == true ]]; then
     retry_args=("$@")
     if grep -Eiq 'status( code)?[[:space:]]+429([^0-9]|$)' "$log"; then
         echo '::warning title=Gradle dependency resolution::Kotlin stdlib classpath resolution was rate-limited; waiting 20 seconds before one retry without refreshing metadata'
