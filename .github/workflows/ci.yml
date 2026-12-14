@@ -102,6 +102,7 @@ jobs:
       - name: Lint, test and compile Rust
         run: |
           set -uo pipefail
+          echo '::disable_grouping::'
           log=$(mktemp)
           trap 'rm -f "$log"' EXIT
           # Raw logs live on a host this project does not mirror; surface compiler and
@@ -124,7 +125,7 @@ jobs:
             # One annotation carries the actionable tail so a failure stays reviewable
             # even when the raw job log host is unreachable.
             diag=$(grep -E '(^error(\[[A-Z0-9]+\])?:|^warning: .*unused|^test .* FAILED|^---- .* stdout ----|panicked|^  left|^ right|assertion)' "$log" \
-              | head -60 | tr '\n' '~' | cut -c1-6000)
+              | head -60 | tr '\n~' ' ;' | cut -c1-6000 | tr -d ':')
             echo "::error title=Rust gate failed::${diag}"
             exit "$status"
           fi
