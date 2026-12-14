@@ -131,3 +131,5 @@ Pelacakan: [F0 #1](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/issues/1), 
 - Catatan: UniFFI `apply_sync_ops` memakai `#[uniffi::export] async fn`; Kotlin belum memanggilnya (sengaja menunggu sesi Compose selesai).
 
 [HASIL-CI] `e9144ab`: [CI 49296933344](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49296933344) **success**; [ARM64 Linux 49297837673](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49297837673) **success**; [F4 smoke 49297842994](https://github.com/akunaiku2-ux/-3RustTDSikikAAAA/actions/runs/49297842994) **success** attempt 1. Sebelumnya `7148451`/`ac5e4f1` merah karena `SyncOperation` belum `Clone` (dipakai tes) dan `validate_op` belum publik; keduanya diperbaiki. Tetap bukti host+emulator, bukan perangkat fisik/Telegram nyata.
+
+Catatan: commit dokumentasi ini (`cbd7a4c`) hanya menambah `docs/STATUS.md` dan `docs/DECISION_LOG.md`; kode diuji pada `e9144ab`.
