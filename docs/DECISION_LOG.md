@@ -38,3 +38,15 @@ Laporan `ci-feedback` untuk build Gradle sempat berupa blok kode kosong karena f
 ## 2026-12-14 — Paritas string diperiksa di host sebelum lint
 
 Lint gagal pada `MissingTranslation` hanya setelah Gradle penuh berjalan dan artefak laporannya tidak selalu dapat diunduh. `ci/test-android-strings.py` membandingkan himpunan nama string dan placeholder antara `values` dan setiap `values-*` di `verify`, sehingga kekurangan terjemahan disebut dalam hitungan detik. Panduan `ci/gradle-diagnostic.py` juga menyebut id aturan lint dan lokasinya.
+
+## 2026-12-14 — Hapus folder memindahkan anak, bukan menghapus file
+
+`Queue::delete_folder` tidak pernah menghapus atau me-reparent anak secara diam-diam ke root: anak langsung pindah ke induk folder yang dihapus, sehingga hapus folder akar = anak ke akar. Induk yang hilang/self-parent ditolak sebagai `CorruptState` daripada ditebak. `entries` tidak punya trigger delete, jadi hapus kota judul di-rebuild dalam transaksi yang sama. `move_folder` menolak siklus dan induk lintas-scope; `folder_path` menolak rantai rusak.
+
+## 2026-12-14 — FFI folder di modul terpisah dari `bridge.rs`
+
+Operasi folder diekspor lewat `folders_bridge.rs` supaya permukaan status penyimpanan (`bridge.rs`) tidak berubah dan dua sesi Compose yang sedang menulis ulang file itu tidak berkonflik. Semua hasil memakai satu enum `FolderOpOutcome`; tidak ada path, error SQLite, atau panic yang menyeberang.
+
+## 2026-12-14 — Kegagalan Rust di CI harus meninggalkan `rust-failure.log`
+
+Runner menjalankan step dengan `bash -e`, jadi `eval` yang gagal menghentikan step sebelum log ditulis; perbaikan loop gate memakai kondisi `if` agar `FAILED_GATE` dan `ci-feedback` terisi. Ini menutup penyebab "exit code 101 tanpa pesan" yang berulang di beberapa sesi.
